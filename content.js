@@ -88,9 +88,33 @@
     }
     return out;
   }
+  function isProductPage(url, m) {
+    const p = url.pathname;
+    if (m === "amazon") return /\/(?:dp|gp\/product)\/[A-Z0-9]{10}/i.test(p);
+    if (m === "myntra") return /\/\d{5,}\/buy\/?$/.test(p);
+    if (m === "flipkart") return /\/p\/itm[a-z0-9]+/i.test(p);
+    if (m === "ajio") return /\/p\/[a-z0-9_]+/i.test(p);
+    return true;
+  }
+  function isProductImage(src, m) {
+    let u;
+    try {
+      u = new URL(src);
+    } catch {
+      return false;
+    }
+    const path = u.pathname.toLowerCase();
+    if (/\.(svg|ico|gif)$/.test(path) || /(^|[/_.-])(logo|logos|favicon|icon|icons|sprite|sprites|banner|placeholder)([/_.-]|$)/.test(path)) return false;
+    if (m === "myntra") return u.hostname === "assets.myntassets.com" && path.includes("/assets/images/");
+    if (m === "amazon") return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes("/images/i/");
+    if (m === "flipkart") return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes("/image/");
+    if (m === "ajio") return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+    return true;
+  }
   function extractProduct(doc, href) {
     const url = new URL(href);
     const m = marketplaceOf(url);
+    if (!isProductPage(url, m)) return null;
     const ld = jsonLdProduct(doc);
     const offers = Array.isArray(ld?.offers) ? ld?.offers[0] : ld?.offers;
     const o = offers ?? {};
@@ -114,13 +138,20 @@
     title ??= attr(doc, 'meta[property="og:title"]', "content");
     imageUrl ??= attr(doc, 'meta[property="og:image"]', "content");
     if (!title || !imageUrl) return null;
+    let mainImage;
+    try {
+      mainImage = new URL(imageUrl, url).href;
+    } catch {
+      return null;
+    }
+    if (!isProductImage(mainImage, m)) return null;
     if (m === "amazon" && !doc.querySelector("#productTitle") && !ld) return null;
     const product = {
       marketplace: m,
       url: url.origin + url.pathname,
       externalId: externalIdOf(url, m),
       title: title.slice(0, 300),
-      imageUrl: new URL(imageUrl, url).href
+      imageUrl: mainImage
     };
     if (brand) product.brand = brand.slice(0, 120);
     if (price !== void 0) product.price = price;
@@ -134,7 +165,7 @@
       } catch {
         continue;
       }
-      if (!abs.startsWith("https://")) continue;
+      if (!abs.startsWith("https://") || !isProductImage(abs, m)) continue;
       const key = amazonFullSize(abs);
       if (seen.has(key)) continue;
       seen.add(key);

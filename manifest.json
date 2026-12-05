@@ -58,7 +58,7 @@
     }
   ],
   "oauth2": {
-    "client_id": "SET_GOOGLE_CLIENT_ID.apps.googleusercontent.com",
+    "client_id": "443534643414-s7f6fu4aggijs8365k9eu0d15n6c9uce.apps.googleusercontent.com",
     "scopes": [
       "openid",
       "email",
