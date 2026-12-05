@@ -1,5 +1,22 @@
 "use strict";
 (() => {
+  // ../../packages/site-adapters/src/index.ts
+  function isProductImage(src, m) {
+    let u;
+    try {
+      u = new URL(src);
+    } catch {
+      return false;
+    }
+    const path = u.pathname.toLowerCase();
+    if (/\.(svg|ico|gif)$/.test(path) || /(^|[/_.-])(logo|logos|favicon|icon|icons|sprite|sprites|banner|placeholder)([/_.-]|$)/.test(path)) return false;
+    if (m === "myntra") return u.hostname === "assets.myntassets.com" && path.includes("/assets/images/");
+    if (m === "amazon") return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes("/images/i/");
+    if (m === "flipkart") return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes("/image/");
+    if (m === "ajio") return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+    return true;
+  }
+
   // src/sidepanel.ts
   var API = "https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io";
   var $ = (id) => document.getElementById(id);
@@ -49,6 +66,18 @@
     return body;
   }
   var maxGarments = 3;
+  var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
+  async function buy(p) {
+    let url = p.url;
+    if (p.marketplace !== "myntra") {
+      try {
+        const r = await api("/v1/clicks", { method: "POST", body: JSON.stringify({ url: p.url, source: "extension_buy" }) });
+        url = r.go;
+      } catch {
+      }
+    }
+    await chrome.tabs.create({ url });
+  }
   async function enter() {
     const me = await api("/v1/me");
     maxGarments = me.maxGarments ?? 3;
@@ -199,7 +228,12 @@
   $("occasion").onchange = async () => saveSession({ ...await getSession(), occasion: $("occasion").value });
   $("prompt").onchange = async () => saveSession({ ...await getSession(), prompt: $("prompt").value });
   async function renderItems() {
-    const { items = [] } = await chrome.storage.local.get("items");
+    const { items: stored = [] } = await chrome.storage.local.get("items");
+    const items = stored.filter((i) => isProductImage(i.imageUrl, i.marketplace));
+    if (items.length !== stored.length) {
+      await chrome.storage.local.set({ items });
+      return;
+    }
     const box = $("items");
     box.textContent = "";
     $("empty").classList.toggle("hidden", items.length > 0);
@@ -284,6 +318,17 @@
       if (r.styling) line(`How to wear it: ${r.styling}`);
       for (const a2 of r.advice ?? []) line(`${picks[a2.item - 1]?.title.slice(0, 40) ?? `Item ${a2.item}`}: ${a2.verdict}`);
       for (const n of r.notes ?? []) line(n);
+      for (const p of picks) {
+        const b = document.createElement("a");
+        b.href = p.url;
+        b.textContent = `Buy on ${STORE_NAMES[p.marketplace] ?? p.marketplace}: ${p.title.slice(0, 28)}`;
+        b.onclick = (e) => {
+          e.preventDefault();
+          void buy(p);
+        };
+        box.append(b);
+      }
+      line("Blift may earn a commission when you buy through these links. It doesn't change the price.");
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
       status("tryStatus", err.message, "err");
