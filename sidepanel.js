@@ -139,17 +139,52 @@
   }
   var chosenStyles = /* @__PURE__ */ new Set();
   var tone;
-  STYLES.forEach((s) => {
+  function addStyleChip(s, on) {
     const b = document.createElement("button");
-    b.className = "chip";
+    b.className = "chip" + (on ? " on" : "");
     b.textContent = s;
+    if (on) chosenStyles.add(s);
     b.onclick = () => {
       if (chosenStyles.has(s)) chosenStyles.delete(s);
       else chosenStyles.add(s);
       b.classList.toggle("on");
     };
-    $("styles").appendChild(b);
-  });
+    $("styles").insertBefore(b, $("addStyle") || null);
+    return b;
+  }
+  STYLES.forEach((s) => addStyleChip(s, false));
+  (function () {
+    const add = document.createElement("button");
+    add.id = "addStyle";
+    add.className = "chip add";
+    add.textContent = "+ Add style";
+    add.onclick = () => {
+      const input = document.createElement("input");
+      input.className = "chip-input";
+      input.maxLength = 30;
+      input.placeholder = "e.g. Vintage";
+      add.replaceWith(input);
+      input.focus();
+      let done = false;
+      const finish = (commit) => {
+        if (done) return;
+        done = true;
+        const v = input.value.trim().replace(/\s+/g, " ");
+        input.replaceWith(add);
+        if (!commit || !v) return;
+        const existing = Array.from($("styles").children).find((c) => c.classList.contains("chip") && c.textContent.toLowerCase() === v.toLowerCase());
+        if (existing) {
+          if (!existing.classList.contains("on")) existing.click();
+        } else addStyleChip(v, true);
+      };
+      input.onkeydown = (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") finish(false);
+      };
+      input.onblur = () => finish(true);
+    };
+    $("styles").appendChild(add);
+  })();
   TONES.forEach((c, i) => {
     const d = document.createElement("div");
     d.className = "tone";
@@ -164,8 +199,9 @@
   function fillProfile(me) {
     const p = me.profile ?? {};
     (p.styles ?? []).forEach((s) => {
-      chosenStyles.add(s);
-      Array.from($("styles").children).find((b) => b.textContent === s)?.classList.add("on");
+      const ex = Array.from($("styles").children).find((b) => b.classList.contains("chip") && b.textContent === s);
+      if (ex) { chosenStyles.add(s); ex.classList.add("on"); }
+      else addStyleChip(s, true);
     });
     if (p.heightCm) $("height").value = String(p.heightCm);
     if (p.weightKg) $("weight").value = String(p.weightKg);
@@ -267,7 +303,7 @@
       card.append(img, t, x);
       box.appendChild(card);
     }
-    $("tryOn").textContent = selected.size === 0 ? "Try on (tap items above to pick them)" : `Try on ${selected.size} of ${maxGarments} items`;
+    if (!$("tryOn").classList.contains("loading")) $("tryOn").textContent = selected.size === 0 ? "Try on (tap items above to pick them)" : `Try on ${selected.size} of ${maxGarments} items`;
   }
   $("clear").onclick = async () => {
     selected.clear();
@@ -282,9 +318,23 @@
     }
     const s = await getSession();
     $("tryOn").disabled = true;
+    $("tryOn").classList.add("loading");
+    const msgs = ["Preparing your items\u2026", "Reading your photo\u2026", "Matching colours and fit\u2026", "Dressing you\u2026", "Creating your outfit\u2026", "Adding the finishing touches\u2026"];
+    let mi = 0;
+    const setMsg = () => {
+      const m = msgs[Math.min(mi++, msgs.length - 1)];
+      $("tryOn").innerHTML = '<span class="spin"></span><span></span>';
+      $("tryOn").lastChild.textContent = m;
+      const l = $("skelLabel");
+      if (l) l.textContent = m;
+    };
+    $("result").innerHTML = '<div class="skel"><div class="shape"><span id="skelLabel"></span></div><div class="ln"></div><div class="ln s"></div><div class="progress"><i></i></div></div>';
+    setMsg();
+    const msgTimer = setInterval(setMsg, 6000);
+    $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
     const t0 = Date.now();
     try {
-      status("tryStatus", "Preparing images\u2026");
+      status("tryStatus", "Generating in the background \u2013 usually 30\u201360 seconds. You can keep browsing.");
       const per = Math.max(1, Math.min(4, Math.floor(12 / picks.length)));
       const garments = await Promise.all(picks.map(async (p) => {
         const urls = [p.imageUrl, ...p.altImageUrls ?? []].slice(0, per);
@@ -294,7 +344,6 @@
         })));
         return { title: p.title, images: imgs.filter((x) => x !== null) };
       }));
-      status("tryStatus", "Reading your photo and the items, then dressing you\u2026 about 30\u201360 seconds.");
       const r = await api("/v1/me/try-on", {
         method: "POST",
         body: JSON.stringify({ garments, occasion: $("occasion").value || s.occasion, prompt: $("prompt").value })
@@ -331,9 +380,13 @@
       line("Blift may earn a commission when you buy through these links. It doesn't change the price.");
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
+      $("result").textContent = "";
       status("tryStatus", err.message, "err");
     } finally {
+      clearInterval(msgTimer);
+      $("tryOn").classList.remove("loading");
       $("tryOn").disabled = false;
+      void renderItems();
     }
   };
   chrome.storage.onChanged.addListener((changes) => {

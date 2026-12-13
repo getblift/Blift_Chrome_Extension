@@ -187,6 +187,22 @@
   .chip:active { transform:scale(.95); }
   .chip.on { background:var(--btn-bg); color:var(--btn-fg); border-color:transparent; box-shadow:0 4px 14px var(--glow); }
 
+
+  /* ---------- Try-on loading ---------- */
+  .btn.loading:disabled { color:var(--btn-fg); opacity:1; }
+  .btn.loading .spin { width:16px; height:16px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .skel { display:flex; flex-direction:column; gap:10px; }
+  .skel .shape, .skel .ln { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
+  .skel .shape { aspect-ratio:4/5; position:relative; display:grid; place-items:center; }
+  .skel .shape span { font-size:13px; font-weight:700; color:var(--ink); background:var(--card); padding:8px 14px; border-radius:999px; box-shadow:var(--shadow); }
+  .skel .ln { height:12px; border-radius:6px; } .skel .ln.s { width:60%; }
+  .progress { height:4px; border-radius:4px; overflow:hidden; background:var(--line); margin-top:10px; }
+  .progress i { display:block; height:100%; width:35%; border-radius:4px; background:var(--gold-2); animation:slide 1.3s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
+  .chip.add { border-style:dashed; background:transparent; }
+  .chip-input { height:34px; padding:0 14px; border:1px solid var(--gold-2); border-radius:999px; font:inherit; font-size:12.5px; width:150px; background:var(--paper); color:var(--ink); }
+
   .tones { display:flex; gap:6px; justify-content:space-between; }
   .tone { width:26px; height:26px; flex:none; border-radius:50%; cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); transition:transform .15s, box-shadow .15s; }
   .tone:hover { transform:scale(1.12); }
