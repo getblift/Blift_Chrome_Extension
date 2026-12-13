@@ -124,9 +124,48 @@
   }
   $("tabShop").onclick = () => showTab("shop");
   $("tabProfile").onclick = () => showTab("profile");
+  // iPhone photos are often HEIC/HEIF, which Chrome can't decode. Those go through libheif
+  // (heic/libheif-bundle.js, loaded only when needed) and come out as a normal bitmap.
+  async function isHeif(blob) {
+    if (/^image\/hei[cf](-sequence)?$/i.test(blob.type || "") || /\.hei[cf]$/i.test(blob.name || "")) return true;
+    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    const brand = String.fromCharCode(...head.slice(4, 12));
+    return /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(brand);
+  }
+  var heifLib;
+  function loadHeif() {
+    heifLib ??= new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "heic/libheif-bundle.js";
+      s.onload = () => {
+        try { resolve(self.libheif()); } catch (err) { reject(err); }
+      };
+      s.onerror = () => reject(new Error("Couldn't load the iPhone photo reader."));
+      document.head.appendChild(s);
+    }).catch((err) => { heifLib = undefined; throw err; });
+    return heifLib;
+  }
+  async function heifBitmap(blob) {
+    const lib = await loadHeif();
+    const images = new lib.HeifDecoder().decode(new Uint8Array(await blob.arrayBuffer()));
+    if (!images || !images.length) throw new Error("This photo couldn't be read. Try another photo, or a JPEG.");
+    const image = images.find((i) => i.is_primary?.()) ?? images[0];
+    const width = image.get_width(), height = image.get_height();
+    try {
+      const out = await new Promise((resolve, reject) => {
+        image.display({ data: new Uint8ClampedArray(width * height * 4), width, height }, (d) =>
+          d ? resolve(d) : reject(new Error("This photo couldn't be read. Try another photo, or a JPEG.")));
+      });
+      return await createImageBitmap(new ImageData(out.data, width, height));
+    } finally {
+      for (const i of images) i.free?.();
+    }
+  }
   async function toJpegDataUrl(src, max = 1024) {
     const blob = typeof src === "string" ? await (await fetch(src)).blob() : src;
-    const bmp = await createImageBitmap(blob);
+    const bmp = await isHeif(blob) ? await heifBitmap(blob) : await createImageBitmap(blob).catch(() => {
+      throw new Error("This photo couldn't be read. Use a JPEG, PNG, WebP or iPhone (HEIC) photo.");
+    });
     const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * s);
