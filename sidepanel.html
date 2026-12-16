@@ -131,6 +131,23 @@
   .row { display:flex; gap:8px; } .row > * { flex:1; min-width:0; }
   .vh { position:absolute !important; width:1px; height:1px; opacity:0; pointer-events:none; }
 
+  /* ---------- Data permission (asked once after sign-in, changeable in Profile) ---------- */
+  .overlay { position:fixed; inset:0; z-index:50; display:flex; align-items:flex-end; padding:14px;
+             background:rgba(22,27,38,.38); backdrop-filter:blur(3px); animation:rise .25s ease-out; }
+  .overlay .card { width:100%; margin:0; padding:20px; }
+  .overlay h1 { margin-top:8px; }
+  .overlay p { margin:10px 0 0; font-size:13px; color:var(--muted); }
+  .overlay .btn { margin-top:10px; }
+  .overlay .btn:first-of-type { margin-top:18px; }
+  .switch { display:flex; align-items:flex-start; gap:12px; cursor:pointer; }
+  .switch input { flex:none; width:40px; height:24px; margin:2px 0 0; padding:0; border-radius:999px; appearance:none; cursor:pointer;
+                  background:var(--line); position:relative; transition:background .2s; border:1px solid var(--line); }
+  .switch input::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff;
+                         box-shadow:0 1px 3px rgba(0,0,0,.25); transition:transform .2s; }
+  .switch input:checked { background:var(--gold-2); }
+  .switch input:checked::after { transform:translateX(16px); }
+  .switch span { font-size:12px; color:var(--muted); }
+
   /* ---------- Tray items (one repeating card pattern) ---------- */
   .items { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
   .item { position:relative; border-radius:20px; overflow:hidden; background:var(--tint-1); cursor:pointer; padding:10px 10px 0;
@@ -361,9 +378,25 @@
         <button class="btn" id="saveProfile">Save profile</button>
         <div class="status" id="profileStatus"></div>
       </div>
+      <div class="card">
+        <h2>Personalised styling</h2>
+        <label class="switch"><input type="checkbox" id="consentToggle"><span>Let Blift use my try-ons (my photo, the items I pick and the results) and how I use Blift to style me better. Our team may look at them to improve styling.</span></label>
+        <div class="status" id="consentStatus"></div>
+      </div>
       <button class="link signout" id="signout">Sign out</button>
     </section>
   </main>
+</div>
+<div id="consent" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="consentTitle">
+  <div class="card">
+    <div class="eyebrow">Before you start</div>
+    <h1 id="consentTitle">Can we use your data to style you?</h1>
+    <p>You're choosing styles that are personal to you. Are you okay giving us permission to use your data to style for you? It helps us decide what suits you.</p>
+    <p>If you say yes, we keep your try-ons (your photo, the items you pick and the results) and how you use Blift, and our team may look at them to improve your styling. Try-ons work either way, and you can change this anytime in Profile.</p>
+    <button class="btn" id="consentYes">Yes, style for me</button>
+    <button class="btn secondary" id="consentNo">No thanks</button>
+    <div class="status" id="consentAskStatus"></div>
+  </div>
 </div>
 <script src="sidepanel.js"></script>
 </body>
