@@ -136,7 +136,37 @@
     $("app").classList.remove("hidden");
     fillProfile(me);
     if (!me.hasPhoto || !me.profile) showTab("profile");
+    $("consentToggle").checked = me.analyticsConsent === true;
+    $("consent").classList.toggle("hidden", me.analyticsConsent === true || me.analyticsConsent === false);
   }
+  // The user's yes/no on keeping their try-ons and usage to improve styling (PUT /v1/me/consent).
+  async function setConsent(yes) {
+    await api("/v1/me/consent", { method: "PUT", body: JSON.stringify({ analytics: yes }) });
+    $("consentToggle").checked = yes;
+  }
+  async function answerConsent(yes) {
+    $("consentYes").disabled = $("consentNo").disabled = true;
+    try {
+      await setConsent(yes);
+      $("consent").classList.add("hidden");
+    } catch (e) {
+      status("consentAskStatus", e.message, "err");
+    } finally {
+      $("consentYes").disabled = $("consentNo").disabled = false;
+    }
+  }
+  $("consentYes").onclick = () => answerConsent(true);
+  $("consentNo").onclick = () => answerConsent(false);
+  $("consentToggle").onchange = async (e) => {
+    const yes = e.target.checked;
+    try {
+      await setConsent(yes);
+      status("consentStatus", yes ? "Thanks, we'll use it to style you better." : "Done. We won't keep your try-ons.", "ok");
+    } catch (err) {
+      e.target.checked = !yes;
+      status("consentStatus", err.message, "err");
+    }
+  };
   $("google").onclick = async () => {
     status("signinStatus", "Opening Google sign-in\u2026");
     await forgetGoogleToken();

@@ -25,7 +25,7 @@ Blift does **not** read pages on any other website, does not collect your browsi
 
 ## How it is used
 
-Your photo and the products you choose are sent to our server and to image-generation and image-checking models (hosted on Microsoft Azure) to make your try-on. Records of try-ons, which can include your photo and the result, may be reviewed by the Blift team to fix errors and improve quality.
+Your photo and the products you choose are sent to our server and to image-generation and image-checking models (hosted on Microsoft Azure) to make your try-on. After you sign in, Blift asks whether you're okay with us using your data to style you. **Only if you say yes**, we keep records of your try-ons (your photo, the items you picked and the result) and how you use Blift, and the Blift team may look at them to improve styling. If you say no, try-ons still work and these records are not kept.
 
 We do **not** sell your data, use it for advertising, or use it to decide credit-worthiness or lending.
 
@@ -42,10 +42,11 @@ These providers process data only to run Blift.
 - Your photo and profile: until you ask us to delete them.
 - Items you save: up to 3 days after you last use them, unless they are in your current outfit.
 - Usage events in our own database: up to 90 days.
-- Try-on records: only as long as needed to fix problems and improve quality, and deleted on request.
+- Try-on records (only if you said yes): only as long as needed to improve styling, and deleted on request.
 
 ## Your choices
 
+- You can change your answer on personalised styling at any time in the Profile tab ("Personalised styling").
 - You can sign out at any time from the extension.
 - To delete your photo, profile and try-on records, or to get a copy of them, email **getblift@gmail.com** from the address you signed in with (or include your access-code device ID). We act on requests within 30 days.
 - Removing the extension deletes the data stored in your browser.
