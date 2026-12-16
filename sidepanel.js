@@ -388,7 +388,7 @@
     const s = await getSession();
     $("occasion").value = s.occasion;
     $("prompt").value = s.prompt;
-    $("trackLabel").textContent = s.active ? "Collecting items you view" : "Collecting is off";
+    $("trackLabel").textContent = s.active ? "Collecting products you open" : "Not collecting yet";
     $("track").textContent = s.active ? "Stop" : "Start";
   }
   $("track").onclick = async () => {
@@ -438,7 +438,7 @@
       card.append(img, t, x);
       box.appendChild(card);
     }
-    if (!$("tryOn").classList.contains("loading")) $("tryOn").textContent = selected.size === 0 ? "Try on (tap items above to pick them)" : `Try on ${selected.size} of ${maxGarments} items`;
+    if (!$("tryOn").classList.contains("loading")) $("tryOn").textContent = selected.size === 0 ? "Try on (pick products above)" : `Try on ${selected.size} of ${maxGarments} items`;
   }
   $("clear").onclick = async () => {
     selected.clear();
@@ -449,7 +449,7 @@
     const { items = [] } = await chrome.storage.local.get("items");
     const picks = items.filter((i) => selected.has(keyOf(i)));
     if (picks.length === 0) {
-      return status("tryStatus", items.length === 0 ? "No items yet. Press Start, then open product pages and stay on each for 3 seconds." : "Tap one or more items above to pick them (a blue outline shows it is picked), then press Try on.", "err");
+      return status("tryStatus", items.length === 0 ? "Nothing here yet. Press Start, then open a product page and keep it open for 3 seconds." : "Pick one or more products above, then press Try on.", "err");
     }
     const s = await getSession();
     $("tryOn").disabled = true;

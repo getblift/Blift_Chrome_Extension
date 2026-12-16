@@ -260,14 +260,14 @@
 <section id="signin">
   <div class="hero big">
     <div class="logo-badge"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="26" fill="#282D28"/><g transform="translate(64.0,65.28) scale(0.43869541182974015) translate(-77.525,-109.55)"><g fill="#F1EBE0" fill-rule="evenodd"><path d="M0,26 h30 V200 h-30 Z"/><path d="M0,138 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z M30,138 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/></g><path d="M136.89,19.62 Q133.58,50.92 154.68,57.79 Q132.62,56.36 126.23,80.10 Q128.34,55.61 107.12,49.41 Q129.30,50.16 136.89,19.62 Z" fill="#BC9C62"/></g></svg></div>
-    <h1>Can't decide?<br>Clip it. We'll style it.</h1>
-    <p>Save what you're torn on from Myntra, Ajio, Flipkart and Amazon, then see it as an outfit, on you.</p>
+    <h1>Shop as usual.<br>See it on you.</h1>
+    <p>Blift shows the clothes you find on Amazon, Myntra, Flipkart or Ajio on your own photo, and tells you how to wear them.</p>
   </div>
 
   <div class="steps">
-    <div class="step"><i>1</i><b>Clip</b><small>Browse as usual. We collect what you linger on.</small></div>
-    <div class="step"><i>2</i><b>Style</b><small>Pick the ones you're torn on.</small></div>
-    <div class="step"><i>3</i><b>Try on</b><small>See it on you, then buy.</small></div>
+    <div class="step"><i>1</i><b>Browse</b><small>Open products on your favourite shopping sites. Blift keeps the ones you open.</small></div>
+    <div class="step"><i>2</i><b>Pick</b><small>Choose the pieces you want to see together.</small></div>
+    <div class="step"><i>3</i><b>See it on you</b><small>Get the outfit on your photo, with tips on how to wear it.</small></div>
   </div>
 
   <button class="btn" id="google"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.24 1.4-1.7 4.1-5.4 4.1-3.25 0-5.9-2.7-5.9-6s2.65-6 5.9-6c1.85 0 3.1.8 3.8 1.45l2.6-2.5C16.75 3.6 14.6 2.6 12 2.6 6.8 2.6 2.6 6.8 2.6 12s4.2 9.4 9.4 9.4c5.4 0 9-3.8 9-9.2 0-.6-.06-1.07-.15-1.53H12z"/></svg>Continue with Google</button>
@@ -298,25 +298,25 @@
     <!-- ---------- Shop ---------- -->
     <section id="shop">
       <div class="hero">
-        <div class="eyebrow">Clip mode</div>
-        <h1>Torn between a few?<br>Let's style them.</h1>
+        <div class="eyebrow">Try on</div>
+        <h1>Pick pieces.<br>See them on you.</h1>
         <div class="clip">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg>
-          <span id="trackLabel">Collecting is off</span>
+          <span id="trackLabel">Not collecting yet</span>
           <button class="btn small" id="track">Start</button>
         </div>
-        <div class="status" id="trackHint">Start, then browse Amazon, Myntra, Flipkart or Ajio. Items you look at for 3 seconds land in your tray.</div>
+        <div class="status" id="trackHint">Press Start, then open a product page on Amazon, Myntra, Flipkart or Ajio. Keep it open for 3 seconds and Blift adds it to your tray.</div>
       </div>
 
       <div class="sec-head">
-        <div><h2>Your tray</h2><p class="sub">Tap the ones you're torn on.</p></div>
+        <div><h2>Products you opened</h2><p class="sub">Tap the ones you want to try on together.</p></div>
         <button class="link" id="clear">Clear all</button>
       </div>
       <div class="items" id="items"></div>
       <div class="empty" id="empty">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
-        <b>Your tray is empty</b>
-        Press Start, then open a few product pages.
+        <b>Nothing here yet</b>
+        Press Start, then open a product page and keep it open for 3 seconds.
       </div>
 
       <div class="card">
@@ -333,7 +333,7 @@
       <div id="result"></div>
 
       <div class="dock">
-        <button class="btn" id="tryOn">Try on (tap items above to pick them)</button>
+        <button class="btn" id="tryOn">Try on (pick products above)</button>
         <div class="status" id="tryStatus"></div>
       </div>
     </section>
@@ -341,8 +341,9 @@
     <!-- ---------- Profile ---------- -->
     <section id="profile" class="hidden">
       <div class="hero">
-        <div class="eyebrow">Your fit profile</div>
-        <h1>Dressed on you,<br>not on a model.</h1>
+        <div class="eyebrow">Your profile</div>
+        <h1>Blift shows clothes<br>on you, not a model.</h1>
+        <p>Pick clothes on Amazon, Myntra, Flipkart or Ajio. Blift puts them on your photo and tells you how to wear them. Add your photo and details once.</p>
         <label class="drop" for="photo">
           <img id="photoPreview" class="hidden" alt="Your photo">
           <span class="plus ph">+</span>
