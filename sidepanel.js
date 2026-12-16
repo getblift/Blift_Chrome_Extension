@@ -28,14 +28,63 @@
     el.className = `status ${kind}`;
   }
   var auth = null;
-  async function googleToken(interactive) {
+  // Google sign-in through Google's own sign-in page (launchWebAuthFlow), not Chrome's built-in
+  // account call (getAuthToken): that one fails with "Access blocked: request is invalid" when the
+  // Chrome profile isn't signed in and synced, and in Edge, Brave and Arc. The page returns a Google
+  // ID token, which our server checks (signature and audience) like the app's.
+  var GOOGLE_CLIENT_ID = "443534643414-t5be5nfibmircqmkkatacav8ptvc555t.apps.googleusercontent.com";
+  var lastGoogleError = "";
+  var idToken = null;
+  function claims(jwt) {
     try {
-      const timeout = new Promise((resolve) => setTimeout(() => resolve(null), interactive ? 12e4 : 15e3));
-      const r = await Promise.race([chrome.identity.getAuthToken({ interactive }), timeout]);
-      return r?.token ?? null;
+      return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     } catch {
+      return {};
+    }
+  }
+  async function signInWithGoogle(interactive) {
+    const nonce = crypto.randomUUID();
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.searchParams.set("client_id", GOOGLE_CLIENT_ID);
+    url.searchParams.set("response_type", "id_token");
+    url.searchParams.set("redirect_uri", chrome.identity.getRedirectURL());
+    url.searchParams.set("scope", "openid email profile");
+    url.searchParams.set("nonce", nonce);
+    url.searchParams.set("prompt", interactive ? "select_account" : "none");
+    try {
+      const back = await chrome.identity.launchWebAuthFlow({
+        url: url.toString(),
+        interactive,
+        ...interactive ? {} : { abortOnLoadForNonInteractive: false, timeoutMsForNonInteractive: 1e4 }
+      });
+      const params = new URLSearchParams(new URL(back ?? "").hash.slice(1));
+      const token = params.get("id_token");
+      if (!token) {
+        lastGoogleError = params.get("error") ?? "Google sent no sign-in token.";
+        return null;
+      }
+      const c = claims(token);
+      if (c.nonce !== nonce) {
+        lastGoogleError = "The sign-in answer did not match this request.";
+        return null;
+      }
+      idToken = { value: token, exp: (c.exp ?? 0) * 1e3 };
+      await chrome.storage.local.set({ idToken });
+      lastGoogleError = "";
+      return token;
+    } catch (err) {
+      lastGoogleError = String(err?.message ?? err).slice(0, 300);
       return null;
     }
+  }
+  async function googleToken(interactive) {
+    if (!idToken) idToken = (await chrome.storage.local.get("idToken")).idToken ?? null;
+    if (idToken && idToken.exp - Date.now() > 5 * 6e4) return idToken.value;
+    return await signInWithGoogle(false) ?? (interactive ? signInWithGoogle(true) : null);
+  }
+  async function forgetGoogleToken() {
+    idToken = null;
+    await chrome.storage.local.remove("idToken");
   }
   async function deviceId() {
     const { deviceId: id } = await chrome.storage.local.get("deviceId");
@@ -59,7 +108,7 @@
     const res = await fetch(`${API}${path}`, { ...init, headers });
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && token && !retried) {
-      await chrome.identity.removeCachedAuthToken({ token });
+      await forgetGoogleToken();
       return api(path, init, true);
     }
     if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
@@ -90,8 +139,12 @@
   }
   $("google").onclick = async () => {
     status("signinStatus", "Opening Google sign-in\u2026");
-    const token = await googleToken(true);
-    if (!token) return status("signinStatus", "Google sign-in did not complete. If it keeps failing, use the access code below.", "err");
+    await forgetGoogleToken();
+    const token = await signInWithGoogle(true);
+    if (!token) {
+      const why = lastGoogleError ? ` (${lastGoogleError})` : "";
+      return status("signinStatus", `Google sign-in did not complete.${why} You can use the access code below meanwhile.`, "err");
+    }
     auth = { kind: "google" };
     await chrome.storage.local.set({ auth });
     enter().catch((e) => status("signinStatus", e.message, "err"));
@@ -108,10 +161,7 @@
     }
   };
   $("signout").onclick = async () => {
-    if (auth?.kind === "google") {
-      const t = await googleToken(false);
-      if (t) await chrome.identity.removeCachedAuthToken({ token: t });
-    }
+    if (auth?.kind === "google") await forgetGoogleToken();
     auth = null;
     await chrome.storage.local.remove("auth");
     location.reload();
