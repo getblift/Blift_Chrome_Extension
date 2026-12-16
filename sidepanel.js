@@ -202,8 +202,8 @@
     $("tabShop").classList.toggle("on", t === "shop");
     $("tabProfile").classList.toggle("on", t === "profile");
   }
-  $("tabShop").onclick = () => showTab("shop");
-  $("tabProfile").onclick = () => showTab("profile");
+  $("tabShop").onclick = () => { showTab("shop"); $("tabShop").blur(); };
+  $("tabProfile").onclick = () => { showTab("profile"); $("tabProfile").blur(); };
   // iPhone photos are often HEIC/HEIF, which Chrome can't decode. Those go through libheif
   // (heic/libheif-bundle.js, loaded only when needed) and come out as a normal bitmap.
   async function isHeif(blob) {
