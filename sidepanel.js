@@ -343,19 +343,35 @@
       status("photoStatus", err.message, "err");
     }
   };
-  $("saveProfile").onclick = async () => {
-    const height = Number($("height").value);
+  var saveTimer;
+  function readProfile() {
     const weight = Number($("weight").value);
     const undertone = $("undertone").value;
-    const profile = { styles: [...chosenStyles], fit: $("fit").value, heightCm: height };
+    const profile = { styles: [...chosenStyles], fit: $("fit").value, heightCm: Number($("height").value) };
     if (weight) profile.weightKg = weight;
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
-    if (!height) return status("profileStatus", "Height is required.", "err");
+    return profile;
+  }
+  function setSaveBtn(state) {
+    const b = $("saveProfile");
+    b.classList.toggle("loading", state === "saving");
+    b.classList.toggle("done", state === "saved");
+    b.disabled = state === "saving" || state === "saved";
+    b.innerHTML = state === "saving" ? '<span class="spin"></span>Saving\u2026' : state === "saved" ? "\u2713 Saved" : "Save profile";
+  }
+  $("saveProfile").onclick = async () => {
+    const profile = readProfile();
+    if (!profile.heightCm) return status("profileStatus", "Height is required.", "err");
+    status("profileStatus", "");
+    setSaveBtn("saving");
     try {
       await api("/v1/me/profile", { method: "PUT", body: JSON.stringify(profile) });
-      status("profileStatus", "Saved.", "ok");
+      setSaveBtn("saved");
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => setSaveBtn("ready"), 2000);
     } catch (err) {
+      setSaveBtn("ready");
       status("profileStatus", err.message, "err");
     }
   };

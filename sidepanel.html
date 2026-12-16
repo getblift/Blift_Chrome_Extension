@@ -208,6 +208,7 @@
   /* ---------- Try-on loading ---------- */
   .btn.loading:disabled { color:var(--btn-fg); opacity:1; }
   .btn.loading .spin { width:16px; height:16px; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:spin .8s linear infinite; flex:none; }
+  .btn.done:disabled { cursor:default; animation:none; background:var(--btn-bg); color:var(--btn-fg); }
   @keyframes spin { to { transform:rotate(360deg); } }
   .skel { display:flex; flex-direction:column; gap:10px; }
   .skel .shape, .skel .ln { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
