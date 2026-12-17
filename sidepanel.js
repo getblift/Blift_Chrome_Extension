@@ -93,7 +93,7 @@
     await chrome.storage.local.set({ deviceId: fresh });
     return fresh;
   }
-  async function api(path, init = {}, retried = false) {
+  async function authHeaders() {
     const headers = { "content-type": "application/json" };
     let token = null;
     if (auth?.kind === "code") {
@@ -105,6 +105,10 @@
       if (!token) throw new Error("Please sign in again.");
       headers.authorization = `Bearer ${token}`;
     }
+    return { headers, token };
+  }
+  async function api(path, init = {}, retried = false) {
+    const { headers, token } = await authHeaders();
     const res = await fetch(`${API}${path}`, { ...init, headers });
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && token && !retried) {
@@ -327,7 +331,34 @@
     if (p.fit) $("fit").value = String(p.fit);
     if (p.undertone) $("undertone").value = String(p.undertone);
     if (typeof p.skinTone === "number") document.querySelectorAll(".tone")[p.skinTone - 1]?.click();
-    status("photoStatus", me.hasPhoto ? "Photo saved. Choose a new file to replace it." : "Add a full-length photo: standing, facing the camera, plain background.", me.hasPhoto ? "ok" : "");
+    void showSavedPhoto(me);
+  }
+  // The saved photo is kept on our server; draw it again whenever the panel opens, so the box never
+  // looks empty while the photo is still there. "hadPhoto" remembers (per account, on this browser)
+  // that a photo was saved, so a photo that is really gone gets a clear message instead of a blank box.
+  async function showSavedPhoto(me) {
+    const mark = `hadPhoto:${me.email}`;
+    const hadPhoto = (await chrome.storage.local.get(mark))[mark] === true;
+    if (!me.hasPhoto) {
+      $("photoPreview").classList.add("hidden");
+      return hadPhoto
+        ? status("photoStatus", "We couldn't find your saved photo. Please add it again.", "err")
+        : status("photoStatus", "Add a full-length photo: standing, facing the camera, plain background.");
+    }
+    await chrome.storage.local.set({ [mark]: true });
+    status("photoStatus", "Photo saved. Choose a new file to replace it.", "ok");
+    try {
+      const { headers } = await authHeaders();
+      const res = await fetch(`${API}/v1/me/photo`, { headers });
+      if (!res.ok) return;
+      const url = URL.createObjectURL(await res.blob());
+      const old = $("photoPreview").src;
+      $("photoPreview").src = url;
+      $("photoPreview").classList.remove("hidden");
+      if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+    } catch {
+      // The photo is still saved; only the preview couldn't be drawn.
+    }
   }
   $("photo").onchange = async (e) => {
     const f = e.target.files?.[0];
@@ -338,6 +369,8 @@
       $("photoPreview").src = dataUrl;
       $("photoPreview").classList.remove("hidden");
       await api("/v1/me/photo", { method: "PUT", body: JSON.stringify({ photo: dataUrl }) });
+      const email = $("who").textContent;
+      if (email) await chrome.storage.local.set({ [`hadPhoto:${email}`]: true });
       status("photoStatus", "Photo saved.", "ok");
     } catch (err) {
       status("photoStatus", err.message, "err");
