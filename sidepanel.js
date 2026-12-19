@@ -120,16 +120,63 @@
   }
   var maxGarments = 3;
   var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
-  async function buy(p) {
+  async function buy(p, source = "extension_buy") {
     let url = p.url;
     if (p.marketplace !== "myntra") {
       try {
-        const r = await api("/v1/clicks", { method: "POST", body: JSON.stringify({ url: p.url, source: "extension_buy" }) });
+        const r = await api("/v1/clicks", { method: "POST", body: JSON.stringify({ url: p.url, source }) });
         url = r.go;
       } catch {
       }
     }
     await chrome.tabs.create({ url });
+  }
+  // "Accessories that would look good on you": up to 6, each a store search with a buy button.
+  // Hidden when the server sends none. Accepts the field aliases agreed in Notion.
+  function renderAccessories(box, list) {
+    const marketOf = (u) => {
+      try {
+        const h = new URL(u).hostname;
+        return h.includes("amazon") ? "amazon" : h.includes("flipkart") ? "flipkart" : h.includes("ajio") ? "ajio" : h.includes("myntra") ? "myntra" : "";
+      } catch {
+        return "";
+      }
+    };
+    const shown = (Array.isArray(list) ? list : []).map((a) => ({
+      name: a?.name ?? a?.title,
+      url: a?.url ?? a?.link,
+      reason: a?.reason ?? a?.why ?? a?.note ?? "",
+      marketplace: a?.marketplace ?? a?.store
+    })).filter((a) => typeof a.name === "string" && a.name && typeof a.url === "string" && a.url.startsWith("https://")).slice(0, 6);
+    if (shown.length === 0) return;
+    const wrap = document.createElement("div");
+    wrap.className = "accessories";
+    const h = document.createElement("h3");
+    h.textContent = "Accessories that would look good on you";
+    wrap.append(h);
+    for (const a of shown) {
+      const market = a.marketplace || marketOf(a.url);
+      const row = document.createElement("div");
+      row.className = "acc";
+      const name = document.createElement("b");
+      name.textContent = a.name.slice(0, 60);
+      row.append(name);
+      if (a.reason) {
+        const why = document.createElement("span");
+        why.textContent = String(a.reason).slice(0, 100);
+        row.append(why);
+      }
+      const b = document.createElement("a");
+      b.href = a.url;
+      b.textContent = `Shop on ${STORE_NAMES[market] ?? "store"}`;
+      b.onclick = (e) => {
+        e.preventDefault();
+        void buy({ url: a.url, marketplace: market }, "extension_accessory");
+      };
+      row.append(b);
+      wrap.append(row);
+    }
+    box.append(wrap);
   }
   async function enter() {
     const me = await api("/v1/me");
@@ -480,7 +527,9 @@
   };
   $("tryOn").onclick = async () => {
     const { items = [] } = await chrome.storage.local.get("items");
-    const picks = items.filter((i) => selected.has(keyOf(i)));
+    // In the order the user tapped them (a Set keeps insertion order): when several items share a
+    // slot, the server draws the last one, so "the last one is what you'll see" means the last tapped.
+    const picks = [...selected].map((k) => items.find((i) => keyOf(i) === k)).filter(Boolean);
     if (picks.length === 0) {
       return status("tryStatus", items.length === 0 ? "Nothing here yet. Press Start, then open a product page and keep it open for 3 seconds." : "Pick one or more products above, then press Try on.", "err");
     }
@@ -535,7 +584,9 @@
       if (r.styling) line(`How to wear it: ${r.styling}`);
       for (const a2 of r.advice ?? []) line(`${picks[a2.item - 1]?.title.slice(0, 40) ?? `Item ${a2.item}`}: ${a2.verdict}`);
       for (const n of r.notes ?? []) line(n);
-      for (const p of picks) {
+      // Buy links only for what is in the picture (usedItems: 1-based, in the order sent).
+      const worn = Array.isArray(r.usedItems) ? r.usedItems.map((n) => picks[n - 1]).filter(Boolean) : picks;
+      for (const p of worn) {
         const b = document.createElement("a");
         b.href = p.url;
         b.textContent = `Buy on ${STORE_NAMES[p.marketplace] ?? p.marketplace}: ${p.title.slice(0, 28)}`;
@@ -545,7 +596,7 @@
         };
         box.append(b);
       }
-      line("Blift may earn a commission when you buy through these links. It doesn't change the price.");
+      renderAccessories(box, r.accessories ?? r.suggestedAccessories ?? r.suggested_accessories);
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
       $("result").textContent = "";
