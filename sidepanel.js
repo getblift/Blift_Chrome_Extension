@@ -375,6 +375,10 @@
     });
     if (p.heightCm) $("height").value = String(p.heightCm);
     if (p.weightKg) $("weight").value = String(p.weightKg);
+    if (p.chestCm) $("chest").value = String(p.chestCm);
+    if (p.waistCm) $("waist").value = String(p.waistCm);
+    if (p.hipCm) $("hip").value = String(p.hipCm);
+    if (p.usualSize) $("usualSize").value = String(p.usualSize);
     if (p.fit) $("fit").value = String(p.fit);
     if (p.undertone) $("undertone").value = String(p.undertone);
     if (typeof p.skinTone === "number") document.querySelectorAll(".tone")[p.skinTone - 1]?.click();
@@ -429,6 +433,12 @@
     const undertone = $("undertone").value;
     const profile = { styles: [...chosenStyles], fit: $("fit").value, heightCm: Number($("height").value) };
     if (weight) profile.weightKg = weight;
+    // Optional body measurements (cm) and usual size: used to show how a picked size really fits.
+    for (const [id, k] of [["chest", "chestCm"], ["waist", "waistCm"], ["hip", "hipCm"]]) {
+      const v = Number($(id).value);
+      if (v) profile[k] = v;
+    }
+    if ($("usualSize").value) profile.usualSize = $("usualSize").value;
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
     return profile;
@@ -515,7 +525,22 @@
         else return status("tryStatus", `Pick up to ${maxGarments} items.`, "err");
         void renderItems();
       };
-      card.append(img, t, x);
+      // Size: what was picked on the store page, changeable here (sent with the try-on so the picture
+      // shows how that size really fits).
+      const sz = document.createElement("select");
+      sz.className = "sz";
+      sz.title = "Size to try on";
+      const pick = it.sizePick ?? it.size?.label ?? "";
+      const opts = [...new Set([...it.size?.options ?? [], ...it.size?.options?.length ? [] : ["XS", "S", "M", "L", "XL", "XXL", "3XL"], ...pick ? [pick] : []])];
+      sz.append(new Option(pick ? `Size ${pick}` : "Size?", pick));
+      for (const o of opts) if (o !== pick) sz.append(new Option(o, o));
+      sz.onclick = (e) => e.stopPropagation();
+      sz.onchange = async (e) => {
+        e.stopPropagation();
+        const { items: now = [] } = await chrome.storage.local.get("items");
+        await chrome.storage.local.set({ items: now.map((i) => keyOf(i) === k ? { ...i, sizePick: sz.value } : i) });
+      };
+      card.append(img, t, sz, x);
       box.appendChild(card);
     }
     if (!$("tryOn").classList.contains("loading")) $("tryOn").textContent = selected.size === 0 ? "Try on (pick products above)" : `Try on ${selected.size} of ${maxGarments} items`;
@@ -559,7 +584,9 @@
           if (i === 0) throw e;
           return null;
         })));
-        return { title: p.title, images: imgs.filter((x) => x !== null) };
+        const label = p.sizePick || p.size?.label;
+        const size = label ? { ...p.size ?? {}, label } : void 0;
+        return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {} };
       }));
       const r = await api("/v1/me/try-on", {
         method: "POST",
@@ -582,6 +609,13 @@
         box.append(p);
       };
       if (r.styling) line(`How to wear it: ${r.styling}`);
+      // How each picked size fits (fits: from the size chart and your measurements).
+      for (const f of r.fits ?? []) {
+        const p = document.createElement("p");
+        p.className = `status fit fit-${f.fit}`;
+        p.textContent = `${picks[f.item - 1]?.title.slice(0, 40) ?? `Item ${f.item}`}: ${f.verdict}`;
+        box.append(p);
+      }
       for (const a2 of r.advice ?? []) line(`${picks[a2.item - 1]?.title.slice(0, 40) ?? `Item ${a2.item}`}: ${a2.verdict}`);
       for (const n of r.notes ?? []) line(n);
       // Buy links only for what is in the picture (usedItems: 1-based, in the order sent).

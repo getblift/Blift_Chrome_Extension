@@ -157,6 +157,11 @@
   .item:active { transform:scale(.98); }
   .item img { width:100%; aspect-ratio:4/5; object-fit:contain; display:block; border-radius:14px; mix-blend-mode:multiply; }
   @media (prefers-color-scheme: dark) { .item img { mix-blend-mode:normal; background:#F4F1EA; } }
+  .item .sz { display:block; width:100%; margin:0 0 8px; height:28px; padding:0 8px; border-radius:10px; font-size:11px; font-weight:600; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .hint { margin:4px 0 8px; font-size:12px; color:var(--muted); }
+  #result .fit-too_small, #result .fit-too_big { color:#9a3b1a; }
+  #result .fit-as_designed { color:#2e6b3a; }
   .item .t { font-size:11px; font-weight:600; padding:8px 2px 10px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.75; }
   .item .x { position:absolute; top:8px; right:8px; width:26px; height:26px; border-radius:50%; border:0; padding:0; line-height:26px; font-size:15px;
              background:rgba(22,27,38,.6); color:#fff; cursor:pointer; backdrop-filter:blur(6px); opacity:0; transform:scale(.8); transition:opacity .15s, transform .15s; }
@@ -374,6 +379,19 @@
         </div>
         <label class="f" for="fit">Preferred fit</label>
         <select id="fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select>
+      </div>
+
+      <div class="card">
+        <h2>Your size</h2>
+        <p class="hint">Optional. Used to show how the size you pick really fits you. Leave blank and we'll estimate from your photo.</p>
+        <label class="f" for="usualSize">Size you usually wear</label>
+        <select id="usualSize"><option value="">Not sure</option><option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option></select>
+        <div class="grid3">
+          <div><label class="f" for="chest">Chest (cm)</label><input id="chest" type="number" min="50" max="200" placeholder="—"></div>
+          <div><label class="f" for="waist">Waist (cm)</label><input id="waist" type="number" min="40" max="200" placeholder="—"></div>
+          <div><label class="f" for="hip">Hips (cm)</label><input id="hip" type="number" min="50" max="200" placeholder="—"></div>
+        </div>
+        <p class="hint">Measure around the fullest part, over light clothing. Inches × 2.54 = cm.</p>
       </div>
 
       <div class="card">
