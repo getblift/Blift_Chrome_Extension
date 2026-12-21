@@ -176,21 +176,179 @@
     return product;
   }
 
+  // src/sizes.ts
+  // The size the shopper picked, the sizes offered, and the size chart, so a try-on can show how that
+  // size really fits. Checked on real pages (21 Dec 2026): Myntra embeds per-size measurements in its
+  // page data; Flipkart and Ajio draw a size-chart table when "Size Chart" is clicked (opened, read
+  // and closed again, only while Blift is collecting); Amazon is read generically.
+  var SIZE_RE = /^(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE SIZE|\d{2}(\.\d)?|UK ?\d{1,2}|EU ?\d{2})$/i;
+  var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  var chartTextCache = new Map();
+  // The first open of a store's size chart loads its code, so wait for the table (up to 5 s).
+  async function waitFor(read, ms = 5e3) {
+    const t0 = Date.now();
+    for (; ; ) {
+      const v = read();
+      if (v || Date.now() - t0 > ms) return v;
+      await sleep(150);
+    }
+  }
+  function uniq(xs) {
+    return [...new Set(xs.filter(Boolean))].slice(0, 20);
+  }
+  function tableText(root) {
+    return [...root.querySelectorAll("table")].map((t) => t.innerText).filter((t) => /chest|bust|waist|hip|length|shoulder/i.test(t)).join("\n\n").slice(0, 6e3);
+  }
+  async function collecting() {
+    try {
+      const { session } = await chrome.storage.local.get("session");
+      return Boolean(session?.active);
+    } catch {
+      return false;
+    }
+  }
+  function myntraSizes(doc) {
+    const scr = [...doc.scripts].find((s2) => s2.textContent.includes("window.__myx = "));
+    if (!scr) return null;
+    let pd;
+    try {
+      const t = scr.textContent;
+      pd = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)).pdpData;
+    } catch {
+      return null;
+    }
+    if (!pd?.sizes?.length) return null;
+    const key = (n) => /chest|bust/i.test(n) ? "chestCm" : /waist/i.test(n) ? "waistCm" : /hip/i.test(n) ? "hipCm" : /length/i.test(n) && !/sleeve/i.test(n) ? "lengthCm" : null;
+    const bases = {};
+    const sizes = pd.sizes.map((sz) => {
+      const chart = {};
+      for (const m of sz.measurements ?? []) {
+        const k = key(m.name ?? "");
+        const v = Number(m.value);
+        if (!k || !Number.isFinite(v) || k in chart) continue;
+        chart[k] = Math.round(v * (/inch/i.test(m.unit ?? "") ? 2.54 : 1) * 10) / 10;
+        const basis = /^body$/i.test(m.type ?? m.measurementType ?? "") ? "body" : /^garment$/i.test(m.type ?? m.measurementType ?? "") ? "garment" : null;
+        const name = k.replace("Cm", "");
+        if (basis && name !== "length" && !(name in bases)) bases[name] = basis;
+      }
+      return { label: String(sz.label ?? "").trim(), chart };
+    }).filter((x) => x.label && Object.keys(x.chart).length);
+    const fit = String(pd.articleAttributes?.Fit ?? "").toLowerCase();
+    const designFit = /oversize/.test(fit) ? "oversized" : /relax|loose|baggy/.test(fit) ? "relaxed" : /slim|skinny|tapered/.test(fit) ? "slim" : /regular/.test(fit) ? "regular" : void 0;
+    return { options: uniq(pd.sizes.map((x) => String(x.label ?? "").trim())), sizes, bases, designFit };
+  }
+  async function sizeInfo(doc, url, m, productKey) {
+    const out = { options: [] };
+    let picked;
+    if (m === "myntra") {
+      const my = myntraSizes(doc);
+      if (my) {
+        out.options = my.options;
+        if (my.sizes.length) out.sizes = my.sizes;
+        if (Object.keys(my.bases).length) out.bases = my.bases;
+        if (my.designFit) out.designFit = my.designFit;
+      }
+      picked = doc.querySelector(".size-buttons-size-button-selected")?.innerText.trim().split("\n")[0];
+      if (!out.options.length) out.options = uniq([...doc.querySelectorAll(".size-buttons-size-button")].map((b) => b.innerText.trim().split("\n")[0]));
+    } else if (m === "flipkart") {
+      const pid = url.searchParams.get("pid");
+      const links = [...doc.querySelectorAll('a[href*="pid="]')].filter((a) => SIZE_RE.test(a.innerText.trim()));
+      out.options = uniq(links.map((a) => a.innerText.trim()));
+      // "Selected Size: M" appears once a size is clicked; before that, the size whose id is in the address.
+      const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n && !picked; n = walk.nextNode()) {
+        if (!/Selected Size/i.test(n.textContent ?? "")) continue;
+        const sel = /Selected Size:?\s*(\S+)/i.exec(n.parentElement?.parentElement?.innerText ?? "")?.[1];
+        if (sel && SIZE_RE.test(sel)) picked = sel;
+      }
+      picked ??= links.find((a) => {
+        try {
+          return new URL(a.href).searchParams.get("pid") === pid;
+        } catch {
+          return false;
+        }
+      })?.innerText.trim();
+    } else if (m === "ajio") {
+      const items = [...doc.querySelectorAll(".size-variant-item")];
+      out.options = uniq(items.map((e) => e.innerText.trim()));
+      picked = items.find((e) => e.classList.contains("selected"))?.innerText.trim();
+    } else if (m === "amazon") {
+      const sel = doc.querySelector("#native_dropdown_selected_size_name");
+      if (sel) {
+        out.options = uniq([...sel.options].map((o) => o.text.trim()).filter((t) => t && !/^select/i.test(t)));
+        const o = sel.options[sel.selectedIndex];
+        if (o && !/^select/i.test(o.text.trim())) picked = o.text.trim();
+      }
+      picked ??= doc.querySelector("#inline-twister-expanded-dimension-text-size_name")?.textContent?.trim() || doc.querySelector("#variation_size_name .selection")?.textContent?.trim() || void 0;
+      if (!out.options.length) out.options = uniq([...doc.querySelectorAll("#tp-inline-twister-dim-values-container li .a-button-text, #variation_size_name li .a-button-text")].map((e) => e.textContent.trim()));
+    }
+    if (picked) out.label = picked.slice(0, 16);
+    // The size chart's text, when the page has no structured chart: tables already on the page, or the
+    // store's own size-chart panel, opened, read and closed (only while collecting; once per product).
+    if (!out.sizes) {
+      let text = chartTextCache.get(productKey) ?? tableText(doc);
+      if (!text && await collecting()) {
+        if (m === "flipkart") {
+          const link = [...doc.querySelectorAll("a")].find((a) => a.innerText.trim() === "Size Chart");
+          if (link) {
+            link.click();
+            text = await waitFor(() => tableText(doc));
+            doc.querySelector('button[aria-label="Close size chart"]')?.click();
+          }
+        } else if (m === "ajio") {
+          const link = doc.querySelector(".size-guide-text");
+          if (link) {
+            link.click();
+            text = await waitFor(() => {
+              const modal = doc.querySelector(".modal-content");
+              return modal && /chest|bust|waist|hip/i.test(modal.innerText) ? modal.innerText.slice(0, 6e3) : tableText(doc);
+            });
+            doc.querySelector(".modal-content .ic-close-quickview")?.click();
+          }
+        }
+      }
+      if (text) {
+        chartTextCache.set(productKey, text);
+        out.source = { text };
+      }
+    }
+    return out.label || out.options.length || out.sizes || out.source ? out : void 0;
+  }
+
   // src/content.ts
   var DWELL_MS = 3e3;
   var lastUrl = "";
   var timer;
+  var shown = false;
+  async function capture() {
+    const product = extractProduct(document, location.href);
+    if (!product) return;
+    try {
+      const size = await sizeInfo(document, new URL(location.href), product.marketplace, `${product.marketplace}:${product.externalId}`);
+      if (size) product.size = size;
+    } catch {
+    }
+    shown = true;
+    const msg = { type: "product-viewed", product };
+    chrome.runtime.sendMessage(msg).catch(() => void 0);
+  }
   function check() {
     if (location.href === lastUrl) return;
     lastUrl = location.href;
+    shown = false;
     if (timer !== void 0) clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      const product = extractProduct(document, location.href);
-      if (!product) return;
-      const msg = { type: "product-viewed", product };
-      chrome.runtime.sendMessage(msg).catch(() => void 0);
-    }, DWELL_MS);
+    timer = window.setTimeout(() => void capture(), DWELL_MS);
   }
+  // Picking a size on the page (no URL change on Myntra, Ajio, Amazon) updates the saved item.
+  function onSizePicked(e) {
+    const t = e.target;
+    if (!(t instanceof Element) || !shown) return;
+    if (t.closest(".size-buttons-size-button, .size-variant-item, #variation_size_name, #tp-inline-twister-dim-values-container, #native_dropdown_selected_size_name")) {
+      setTimeout(() => void capture(), 500);
+    }
+  }
+  document.addEventListener("click", onSizePicked, true);
+  document.addEventListener("change", onSizePicked, true);
   check();
   setInterval(check, 1e3);
 })();
