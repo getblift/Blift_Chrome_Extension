@@ -185,7 +185,7 @@
     $("who").textContent = me.email;
     $("signin").classList.add("hidden");
     $("app").classList.remove("hidden");
-    fillProfile(me);
+    await fillProfile(me);
     if (!me.hasPhoto || !me.profile) showTab("profile");
     $("consentToggle").checked = me.analyticsConsent === true;
     $("consent").classList.toggle("hidden", me.analyticsConsent === true || me.analyticsConsent === false);
@@ -366,18 +366,105 @@
     };
     $("tones").appendChild(d);
   });
-  function fillProfile(me) {
+  var IN_TO_CM = 2.54;
+  var LB_TO_KG = 0.45359237;
+  var round1 = (n) => Math.round(n * 10) / 10;
+  var cmToIn = (cm) => round1(cm / IN_TO_CM);
+  var inToCm = (inches) => round1(inches * IN_TO_CM);
+  var kgToLbs = (kg) => round1(kg / LB_TO_KG);
+  var lbsToKg = (lbs) => round1(lbs * LB_TO_KG);
+  var UNIT_SPEC = {
+    height: {
+      cm: { min: 90, max: 250, step: "1", placeholder: "170", fromBase: (v) => Math.round(v), toBase: (v) => Math.round(v) },
+      in: { min: 35.5, max: 98.4, step: "0.1", placeholder: "67", fromBase: cmToIn, toBase: (v) => Math.round(v * IN_TO_CM) }
+    },
+    weight: {
+      kg: { min: 25, max: 300, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      lbs: { min: 55, max: 660, step: "0.1", placeholder: "\u2014", fromBase: kgToLbs, toBase: lbsToKg }
+    },
+    chest: {
+      cm: { min: 50, max: 200, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      in: { min: 20, max: 78.5, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
+    },
+    waist: {
+      cm: { min: 40, max: 200, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      in: { min: 16, max: 78.5, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
+    },
+    hip: {
+      cm: { min: 50, max: 200, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      in: { min: 20, max: 78.5, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
+    }
+  };
+  var fieldUnits = { height: "cm", weight: "kg", chest: "cm", waist: "cm", hip: "cm" };
+  function unitPrefsKey() {
+    const email = $("who").textContent;
+    return email && email !== "Not signed in" ? `unitPrefs:${email}` : "unitPrefs";
+  }
+  async function saveUnitPrefs() {
+    await chrome.storage.local.set({ [unitPrefsKey()]: { ...fieldUnits } });
+  }
+  function convertFieldValue(field, fromUnit, toUnit, raw) {
+    if (fromUnit === toUnit) return raw;
+    if (field === "weight") return toUnit === "lbs" ? kgToLbs(raw) : lbsToKg(raw);
+    return toUnit === "in" ? cmToIn(raw) : (field === "height" ? Math.round(raw * IN_TO_CM) : inToCm(raw));
+  }
+  function setFieldUnit(field, nextUnit, convertValue = true) {
+    const prevUnit = fieldUnits[field];
+    if (!UNIT_SPEC[field]?.[nextUnit]) return;
+    fieldUnits[field] = nextUnit;
+    const spec = UNIT_SPEC[field][nextUnit];
+    const inp = $(field);
+    inp.min = String(spec.min);
+    inp.max = String(spec.max);
+    inp.step = spec.step;
+    inp.placeholder = spec.placeholder;
+    document.querySelectorAll(`.unit-btn[data-field="${field}"]`).forEach((b) => {
+      const on = b.dataset.unit === nextUnit;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    if (convertValue && prevUnit !== nextUnit) {
+      const val = Number(inp.value);
+      if (Number.isFinite(val) && val > 0) inp.value = String(convertFieldValue(field, prevUnit, nextUnit, val));
+    }
+  }
+  document.querySelectorAll(".unit-btn").forEach((b) => {
+    b.onclick = () => {
+      setFieldUnit(b.dataset.field, b.dataset.unit, true);
+      void saveUnitPrefs();
+    };
+  });
+  async function fillProfile(me) {
     const p = me.profile ?? {};
+    const storedPrefs = (await chrome.storage.local.get(unitPrefsKey()))[unitPrefsKey()] ?? {};
+    const units = p.measurementUnits ?? {};
     (p.styles ?? []).forEach((s) => {
       const ex = Array.from($("styles").children).find((b) => b.classList.contains("chip") && b.textContent === s);
       if (ex) { chosenStyles.add(s); ex.classList.add("on"); }
       else addStyleChip(s, true);
     });
-    if (p.heightCm) $("height").value = String(p.heightCm);
-    if (p.weightKg) $("weight").value = String(p.weightKg);
-    if (p.chestCm) $("chest").value = String(p.chestCm);
-    if (p.waistCm) $("waist").value = String(p.waistCm);
-    if (p.hipCm) $("hip").value = String(p.hipCm);
+    const hUnit = p.heightUnit === "in" || p.heightUnit === "cm" ? p.heightUnit
+      : units.height === "in" || units.height === "cm" ? units.height
+      : typeof p.heightIn === "number" && typeof p.heightCm !== "number" ? "in"
+      : storedPrefs.height === "in" || storedPrefs.height === "cm" ? storedPrefs.height : "cm";
+    setFieldUnit("height", hUnit, false);
+    if (hUnit === "in" && typeof p.heightIn === "number") $("height").value = String(p.heightIn);
+    else if (typeof p.heightCm === "number") $("height").value = String(UNIT_SPEC.height[hUnit].fromBase(p.heightCm));
+    const wUnit = p.weightUnit === "lbs" || p.weightUnit === "kg" ? p.weightUnit
+      : units.weight === "lbs" || units.weight === "kg" ? units.weight
+      : typeof p.weightLbs === "number" && typeof p.weightKg !== "number" ? "lbs"
+      : storedPrefs.weight === "lbs" || storedPrefs.weight === "kg" ? storedPrefs.weight : "kg";
+    setFieldUnit("weight", wUnit, false);
+    if (wUnit === "lbs" && typeof p.weightLbs === "number") $("weight").value = String(p.weightLbs);
+    else if (typeof p.weightKg === "number") $("weight").value = String(UNIT_SPEC.weight[wUnit].fromBase(p.weightKg));
+    for (const [field, cmKey, inKey] of [["chest", "chestCm", "chestIn"], ["waist", "waistCm", "waistIn"], ["hip", "hipCm", "hipIn"]]) {
+      const u = units[field] === "in" || units[field] === "cm" ? units[field]
+        : typeof p[inKey] === "number" && typeof p[cmKey] !== "number" ? "in"
+        : storedPrefs[field] === "in" || storedPrefs[field] === "cm" ? storedPrefs[field] : "cm";
+      setFieldUnit(field, u, false);
+      if (u === "in" && typeof p[inKey] === "number") $(field).value = String(p[inKey]);
+      else if (typeof p[cmKey] === "number") $(field).value = String(UNIT_SPEC[field][u].fromBase(p[cmKey]));
+    }
     if (p.usualSize) $("usualSize").value = String(p.usualSize);
     if (p.fit) $("fit").value = String(p.fit);
     if (p.undertone) $("undertone").value = String(p.undertone);
@@ -429,19 +516,46 @@
   };
   var saveTimer;
   function readProfile() {
-    const weight = Number($("weight").value);
+    const hUnit = fieldUnits.height;
+    const wUnit = fieldUnits.weight;
+    const heightRaw = Number($("height").value);
+    const weightRaw = Number($("weight").value);
     const undertone = $("undertone").value;
-    const profile = { styles: [...chosenStyles], fit: $("fit").value, heightCm: Number($("height").value) };
-    if (weight) profile.weightKg = weight;
-    // Optional body measurements (cm) and usual size: used to show how a picked size really fits.
-    for (const [id, k] of [["chest", "chestCm"], ["waist", "waistCm"], ["hip", "hipCm"]]) {
+    const profile = {
+      styles: [...chosenStyles],
+      fit: $("fit").value,
+      heightUnit: hUnit,
+      weightUnit: wUnit,
+      measurementUnits: { ...fieldUnits },
+      heightCm: Number.isFinite(heightRaw) && heightRaw > 0 ? UNIT_SPEC.height[hUnit].toBase(heightRaw) : 0,
+      ...(Number.isFinite(heightRaw) && heightRaw > 0 ? { heightIn: hUnit === "in" ? round1(heightRaw) : cmToIn(heightRaw) } : {})
+    };
+    if (Number.isFinite(weightRaw) && weightRaw > 0) {
+      profile.weightKg = UNIT_SPEC.weight[wUnit].toBase(weightRaw);
+      profile.weightLbs = wUnit === "lbs" ? round1(weightRaw) : kgToLbs(weightRaw);
+    }
+    // Optional body measurements and usual size: used to show how a picked size really fits.
+    for (const [id, cmKey, inKey] of [["chest", "chestCm", "chestIn"], ["waist", "waistCm", "waistIn"], ["hip", "hipCm", "hipIn"]]) {
       const v = Number($(id).value);
-      if (v) profile[k] = v;
+      if (Number.isFinite(v) && v > 0) {
+        const u = fieldUnits[id];
+        profile[cmKey] = UNIT_SPEC[id][u].toBase(v);
+        profile[inKey] = u === "in" ? round1(v) : cmToIn(v);
+      }
     }
     if ($("usualSize").value) profile.usualSize = $("usualSize").value;
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
     return profile;
+  }
+  function validateProfile(profile) {
+    if (!profile.heightCm) return "Height is required.";
+    if (profile.heightCm < 90 || profile.heightCm > 250) return "Height must be between 90 and 250 cm (35.5\u201398.4 in).";
+    if (profile.weightKg !== undefined && (profile.weightKg < 25 || profile.weightKg > 300)) return "Weight must be between 25 and 300 kg (55\u2013660 lbs).";
+    if (profile.chestCm !== undefined && (profile.chestCm < 50 || profile.chestCm > 200)) return "Chest must be between 50 and 200 cm (20\u201378.5 in).";
+    if (profile.waistCm !== undefined && (profile.waistCm < 40 || profile.waistCm > 200)) return "Waist must be between 40 and 200 cm (16\u201378.5 in).";
+    if (profile.hipCm !== undefined && (profile.hipCm < 50 || profile.hipCm > 200)) return "Hips must be between 50 and 200 cm (20\u201378.5 in).";
+    return "";
   }
   function setSaveBtn(state) {
     const b = $("saveProfile");
@@ -452,11 +566,13 @@
   }
   $("saveProfile").onclick = async () => {
     const profile = readProfile();
-    if (!profile.heightCm) return status("profileStatus", "Height is required.", "err");
+    const errMsg = validateProfile(profile);
+    if (errMsg) return status("profileStatus", errMsg, "err");
     status("profileStatus", "");
     setSaveBtn("saving");
     try {
       await api("/v1/me/profile", { method: "PUT", body: JSON.stringify(profile) });
+      await saveUnitPrefs();
       setSaveBtn("saved");
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => setSaveBtn("ready"), 2000);
