@@ -96,7 +96,7 @@
          transition:transform .15s, box-shadow .2s, filter .2s; }
   .btn:hover { box-shadow:0 8px 26px var(--glow); transform:translateY(-1px); }
   .btn:active { transform:translateY(0) scale(.985); }
-  .btn:focus-visible, .link:focus-visible, .chip:focus-visible, .item:focus-visible { outline:2px solid var(--gold-2); outline-offset:2px; }
+  .btn:focus-visible, .link:focus-visible, .item:focus-visible { outline:2px solid var(--gold-2); outline-offset:2px; }
   .btn:disabled { cursor:progress; color:transparent; position:relative; transform:none; box-shadow:none;
                   background:linear-gradient(90deg,var(--btn-bg) 0%,var(--gold-2) 50%,var(--btn-bg) 100%) 0 0/200% 100%; animation:shimmer 1.2s linear infinite; }
   @keyframes shimmer { to { background-position:-200% 0; } }
@@ -218,13 +218,6 @@
   .drop:has(#photoPreview:not(.hidden)) .ph { display:none; }
   #photoStatus { color:inherit; opacity:.75; }
 
-  .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { height:34px; padding:0 14px; border:1px solid var(--line); border-radius:999px; cursor:pointer; background:var(--paper); font-size:12.5px; font-weight:600;
-          transition:background .15s, color .15s, border-color .15s, transform .12s; }
-  .chip:hover { border-color:var(--gold-2); }
-  .chip:active { transform:scale(.95); }
-  .chip.on { background:var(--btn-bg); color:var(--btn-fg); border-color:transparent; box-shadow:0 4px 14px var(--glow); }
-
 
   /* ---------- Try-on loading ---------- */
   .btn.loading:disabled { color:var(--btn-fg); opacity:1; }
@@ -239,8 +232,6 @@
   .progress { height:4px; border-radius:4px; overflow:hidden; background:var(--line); margin-top:10px; }
   .progress i { display:block; height:100%; width:35%; border-radius:4px; background:var(--gold-2); animation:slide 1.3s ease-in-out infinite; }
   @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
-  .chip.add { border-style:dashed; background:transparent; }
-  .chip-input { height:34px; padding:0 14px; border:1px solid var(--gold-2); border-radius:999px; font:inherit; font-size:12.5px; width:150px; background:var(--paper); color:var(--ink); }
 
   .tones { display:flex; gap:6px; justify-content:space-between; }
   .tone { width:26px; height:26px; flex:none; border-radius:50%; cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); transition:transform .15s, box-shadow .15s; }
@@ -373,11 +364,6 @@
         </label>
         <input type="file" id="photo" accept="image/*,.heic,.heif" class="vh">
         <div class="status" id="photoStatus"></div>
-      </div>
-
-      <div class="card">
-        <h2>Styles you like</h2>
-        <div class="chips" id="styles"></div>
       </div>
 
       <div class="card">
