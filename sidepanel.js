@@ -20,7 +20,6 @@
   // src/sidepanel.ts
   var API = "https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io";
   var $ = (id) => document.getElementById(id);
-  var STYLES = ["Classic", "Minimalist", "Streetwear", "Business formal", "Smart casual", "Ethnic", "Athleisure", "Bohemian", "Party"];
   var TONES = ["#f6e0cf", "#efd0b5", "#e3b994", "#d4a276", "#c08a5d", "#a8704a", "#8d5a3a", "#71452c", "#563322", "#3b2318"];
   function status(id, msg, kind = "") {
     const el = $(id);
@@ -307,54 +306,7 @@
     ctx.drawImage(bmp, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", 0.88);
   }
-  var chosenStyles = /* @__PURE__ */ new Set();
   var tone;
-  function addStyleChip(s, on) {
-    const b = document.createElement("button");
-    b.className = "chip" + (on ? " on" : "");
-    b.textContent = s;
-    if (on) chosenStyles.add(s);
-    b.onclick = () => {
-      if (chosenStyles.has(s)) chosenStyles.delete(s);
-      else chosenStyles.add(s);
-      b.classList.toggle("on");
-    };
-    $("styles").insertBefore(b, $("addStyle") || null);
-    return b;
-  }
-  STYLES.forEach((s) => addStyleChip(s, false));
-  (function () {
-    const add = document.createElement("button");
-    add.id = "addStyle";
-    add.className = "chip add";
-    add.textContent = "+ Add style";
-    add.onclick = () => {
-      const input = document.createElement("input");
-      input.className = "chip-input";
-      input.maxLength = 30;
-      input.placeholder = "e.g. Vintage";
-      add.replaceWith(input);
-      input.focus();
-      let done = false;
-      const finish = (commit) => {
-        if (done) return;
-        done = true;
-        const v = input.value.trim().replace(/\s+/g, " ");
-        input.replaceWith(add);
-        if (!commit || !v) return;
-        const existing = Array.from($("styles").children).find((c) => c.classList.contains("chip") && c.textContent.toLowerCase() === v.toLowerCase());
-        if (existing) {
-          if (!existing.classList.contains("on")) existing.click();
-        } else addStyleChip(v, true);
-      };
-      input.onkeydown = (e) => {
-        if (e.key === "Enter") { e.preventDefault(); finish(true); }
-        else if (e.key === "Escape") finish(false);
-      };
-      input.onblur = () => finish(true);
-    };
-    $("styles").appendChild(add);
-  })();
   TONES.forEach((c, i) => {
     const d = document.createElement("div");
     d.className = "tone";
@@ -438,11 +390,6 @@
     const p = me.profile ?? {};
     const storedPrefs = (await chrome.storage.local.get(unitPrefsKey()))[unitPrefsKey()] ?? {};
     const units = p.measurementUnits ?? {};
-    (p.styles ?? []).forEach((s) => {
-      const ex = Array.from($("styles").children).find((b) => b.classList.contains("chip") && b.textContent === s);
-      if (ex) { chosenStyles.add(s); ex.classList.add("on"); }
-      else addStyleChip(s, true);
-    });
     const hUnit = p.heightUnit === "in" || p.heightUnit === "cm" ? p.heightUnit
       : units.height === "in" || units.height === "cm" ? units.height
       : typeof p.heightIn === "number" && typeof p.heightCm !== "number" ? "in"
@@ -522,7 +469,6 @@
     const weightRaw = Number($("weight").value);
     const undertone = $("undertone").value;
     const profile = {
-      styles: [...chosenStyles],
       fit: $("fit").value,
       heightUnit: hUnit,
       weightUnit: wUnit,
