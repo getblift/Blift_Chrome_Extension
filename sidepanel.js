@@ -20,6 +20,10 @@
   // src/sidepanel.ts
   var API = "https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io";
   var $ = (id) => document.getElementById(id);
+  var IN_TO_CM = 2.54;
+  var round1 = (n) => Math.round(n * 10) / 10;
+  var cmToIn = (cm) => round1(cm / IN_TO_CM);
+  var inToCm = (inches) => round1(inches * IN_TO_CM);
   var STYLES = ["Classic", "Minimalist", "Streetwear", "Business formal", "Smart casual", "Ethnic", "Athleisure", "Bohemian", "Party"];
   var TONES = ["#f6e0cf", "#efd0b5", "#e3b994", "#d4a276", "#c08a5d", "#a8704a", "#8d5a3a", "#71452c", "#563322", "#3b2318"];
   function status(id, msg, kind = "") {
@@ -116,6 +120,38 @@
   }
   var maxGarments = 3;
   var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
+  // ---- Accessory suggestions (backend contract, optional) ----
+  // The try-on response MAY include extra accessories the stylist thinks suit the user.
+  // Section is hidden when absent/empty. Shape (aliases accepted: accessories | suggestedAccessories | suggested_accessories):
+  //   "accessories": [
+  //     { "name": "Silver minimalist watch", "category": "watch",      // ring|watch|shoes|belt|bag|glasses|...
+  //       "url": "https://www.amazon.in/dp/XXXX",                     // required, https product page
+  //       "marketplace": "amazon",                                    // optional: amazon|flipkart|ajio|myntra (else inferred from url host)
+  //       "image": "https://...", "reason": "Cool tone matches the shirt" } ]    // both optional
+  // Aliases: name|title, url|link, reason|why|note, image|imageUrl, marketplace|store.
+  function accessoriesOf(r) {
+    const raw = r.accessories ?? r.suggestedAccessories ?? r.suggested_accessories;
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const a of raw) {
+      const url = a?.url ?? a?.link;
+      const name = String(a?.name ?? a?.title ?? "").trim();
+      if (!name || typeof url !== "string") continue;
+      let host;
+      try {
+        const u = new URL(url);
+        if (u.protocol !== "https:") continue;
+        host = u.hostname;
+      } catch {
+        continue;
+      }
+      let marketplace = String(a.marketplace ?? a.store ?? "").toLowerCase();
+      if (!STORE_NAMES[marketplace]) marketplace = Object.keys(STORE_NAMES).find((m) => host.includes(m)) ?? marketplace;
+      const img = a.image ?? a.imageUrl;
+      out.push({ title: name.slice(0, 120), url, marketplace, category: String(a.category ?? "").slice(0, 30), reason: String(a.reason ?? a.why ?? a.note ?? "").slice(0, 160), imageUrl: typeof img === "string" && img.startsWith("https://") ? img : "" });
+    }
+    return out.slice(0, 6);
+  }
   async function buy(p) {
     let url = p.url;
     if (p.marketplace !== "myntra") {
@@ -315,16 +351,66 @@
     };
     $("tones").appendChild(d);
   });
+  // Per-field cm/in bounds and toggle state for Profile -> Body & fit measurements.
+  var UNIT_SPEC = {
+    height: { cm: { min: 90, max: 250, step: "1", placeholder: "170" }, in: { min: 35, max: 99, step: "0.5", placeholder: "67" } },
+    chest: { cm: { min: 50, max: 200, step: "1", placeholder: "102" }, in: { min: 20, max: 80, step: "0.5", placeholder: "40" } },
+    frontLength: { cm: { min: 30, max: 180, step: "1", placeholder: "71" }, in: { min: 12, max: 70, step: "0.5", placeholder: "28" } },
+    acrossShoulder: { cm: { min: 25, max: 80, step: "0.5", placeholder: "46" }, in: { min: 10, max: 35, step: "0.5", placeholder: "18" } }
+  };
+  var fieldUnits = { height: "cm", chest: "in", frontLength: "in", acrossShoulder: "in" };
+  function setFieldUnit(field, nextUnit, convertValue = true) {
+    const prevUnit = fieldUnits[field];
+    fieldUnits[field] = nextUnit;
+    const spec = UNIT_SPEC[field][nextUnit];
+    const inp = $(field);
+    inp.min = String(spec.min);
+    inp.max = String(spec.max);
+    inp.step = spec.step;
+    inp.placeholder = spec.placeholder;
+    document.querySelectorAll(`.unit-btn[data-field="${field}"]`).forEach((b) => {
+      const on = b.dataset.unit === nextUnit;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    if (convertValue && prevUnit !== nextUnit) {
+      const val = Number(inp.value);
+      if (val > 0) inp.value = String(nextUnit === "in" ? cmToIn(val) : inToCm(val));
+    }
+  }
+  document.querySelectorAll(".unit-btn").forEach((b) => {
+    b.onclick = () => setFieldUnit(b.dataset.field, b.dataset.unit, true);
+  });
   function fillProfile(me) {
     const p = me.profile ?? {};
+    const units = p.measurementUnits ?? {};
     (p.styles ?? []).forEach((s) => {
       const ex = Array.from($("styles").children).find((b) => b.classList.contains("chip") && b.textContent === s);
       if (ex) { chosenStyles.add(s); ex.classList.add("on"); }
       else addStyleChip(s, true);
     });
-    if (p.heightCm) $("height").value = String(p.heightCm);
+    const hUnit = p.heightUnit === "in" || units.height === "in" || (typeof p.heightIn === "number" && typeof p.heightCm !== "number") ? "in" : "cm";
+    setFieldUnit("height", hUnit, false);
+    if (hUnit === "in" && typeof p.heightIn === "number") $("height").value = String(p.heightIn);
+    else if (typeof p.heightCm === "number") $("height").value = String(hUnit === "in" ? cmToIn(p.heightCm) : p.heightCm);
     if (p.weightKg) $("weight").value = String(p.weightKg);
-    if (p.fit) $("fit").value = String(p.fit);
+    for (const [field, cmKey, inKey] of [["chest", "chestCm", "chestIn"], ["frontLength", "frontLengthCm", "frontLengthIn"], ["acrossShoulder", "acrossShoulderCm", "acrossShoulderIn"]]) {
+      const u = units[field] === "cm" || units[field] === "in" ? units[field] : "in";
+      setFieldUnit(field, u, false);
+      if (u === "in" && typeof p[inKey] === "number") $(field).value = String(p[inKey]);
+      else if (typeof p[cmKey] === "number") $(field).value = String(u === "in" ? cmToIn(p[cmKey]) : p[cmKey]);
+    }
+    if (p.fit) {
+      const f = String(p.fit);
+      if (f === "slim" || f === "regular" || f === "relaxed") {
+        $("fit").value = f;
+        $("customFit").classList.add("hidden");
+      } else {
+        $("fit").value = "custom";
+        $("customFit").value = f;
+        $("customFit").classList.remove("hidden");
+      }
+    }
     if (p.undertone) $("undertone").value = String(p.undertone);
     if (typeof p.skinTone === "number") document.querySelectorAll(".tone")[p.skinTone - 1]?.click();
     status("photoStatus", me.hasPhoto ? "Photo saved. Choose a new file to replace it." : "Add a full-length photo: standing, facing the camera, plain background.", me.hasPhoto ? "ok" : "");
@@ -344,11 +430,35 @@
     }
   };
   var saveTimer;
+  $("fit").onchange = () => {
+    const isCustom = $("fit").value === "custom";
+    $("customFit").classList.toggle("hidden", !isCustom);
+    if (isCustom) $("customFit").focus();
+  };
   function readProfile() {
     const weight = Number($("weight").value);
+    const heightRaw = Number($("height").value);
+    const hUnit = fieldUnits.height;
     const undertone = $("undertone").value;
-    const profile = { styles: [...chosenStyles], fit: $("fit").value, heightCm: Number($("height").value) };
+    const fitSel = $("fit").value;
+    const fit = fitSel === "custom" ? $("customFit").value.trim() : fitSel;
+    const profile = {
+      styles: [...chosenStyles],
+      fit,
+      heightUnit: hUnit,
+      measurementUnits: { ...fieldUnits },
+      heightCm: heightRaw > 0 ? (hUnit === "in" ? inToCm(heightRaw) : round1(heightRaw)) : 0,
+      ...(heightRaw > 0 ? { heightIn: hUnit === "in" ? round1(heightRaw) : cmToIn(heightRaw) } : {}),
+    };
     if (weight) profile.weightKg = weight;
+    for (const [field, cmKey, inKey] of [["chest", "chestCm", "chestIn"], ["frontLength", "frontLengthCm", "frontLengthIn"], ["acrossShoulder", "acrossShoulderCm", "acrossShoulderIn"]]) {
+      const raw = Number($(field).value);
+      if (raw > 0) {
+        const u = fieldUnits[field];
+        profile[cmKey] = u === "in" ? inToCm(raw) : round1(raw);
+        profile[inKey] = u === "in" ? round1(raw) : cmToIn(raw);
+      }
+    }
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
     return profile;
@@ -363,6 +473,7 @@
   $("saveProfile").onclick = async () => {
     const profile = readProfile();
     if (!profile.heightCm) return status("profileStatus", "Height is required.", "err");
+    if (!profile.fit) return status("profileStatus", "Describe your custom fit, or choose Slim, Regular, or Relaxed.", "err");
     status("profileStatus", "");
     setSaveBtn("saving");
     try {
@@ -398,6 +509,131 @@
   };
   $("occasion").onchange = async () => saveSession({ ...await getSession(), occasion: $("occasion").value });
   $("prompt").onchange = async () => saveSession({ ...await getSession(), prompt: $("prompt").value });
+  // Garment slot guessed from the product title. The backend renders ONE item per slot
+  // (e.g. "You picked 3 tops; the last one is what you'll see."), so we keep the picked set
+  // to one item per slot and show buy links only for what ends up in the image.
+  var SLOT_RULES = [
+    ["onepiece", /\b(dress|gown|jumpsuit|romper|playsuit|saree|sari|lehenga)\b/i],
+    ["shoes", /\b(shoes?|sneakers?|boots?|loafers?|sandals?|heels?|slippers?|trainers?|flats|oxfords?|mules?)\b/i],
+    ["outerwear", /\b(jackets?|blazers?|coats?|parkas?|trench|puffer|bomber|cardigans?|waistcoat|gilet|vest|shacket|overcoat)\b/i],
+    ["bottom", /\b(pants?|trousers?|jeans?|shorts|skirts?|chinos?|joggers?|leggings?|cargos?|culottes|palazzos?|bottoms?|track ?pants?|sweatpants)\b/i],
+    ["top", /\b(shirts?|t-?shirts?|tees?|tops?|polos?|sweaters?|sweatshirts?|hoodies?|pullovers?|jumpers?|kurtas?|blouses?|tanks?|henley|knit|tunic|camisole)\b/i]
+  ];
+  function slotOf(item) {
+    for (const [slot, re] of SLOT_RULES) if (re.test(item.title ?? "")) return slot;
+    return null; // unknown: never auto-swapped, always shown
+  }
+  // Which picks are actually worn in the result image (1-based indexes into `picks`).
+  // Prefers a backend-provided field; otherwise last pick per slot wins (matches backend note).
+  function wornPicks(picks, r) {
+    const used = r.usedItems ?? r.used_items ?? r.wornItems;
+    if (Array.isArray(used) && used.length > 0) {
+      const set = new Set(used.map((u) => typeof u === "object" && u !== null ? Number(u.item) : Number(u)));
+      const hit = picks.filter((_, i) => set.has(i + 1));
+      if (hit.length > 0) return hit;
+    }
+    const lastBySlot = new Map();
+    picks.forEach((p, i) => {
+      const slot = slotOf(p);
+      lastBySlot.set(slot ?? `?${i}`, p);
+    });
+    return picks.filter((p) => [...lastBySlot.values()].includes(p));
+  }
+  function badgeText(m) {
+    if (!m) return "";
+    const parts = [m.size ? `Size ${m.size}` : "", m.chestIn ? `${m.chestIn}"` : ""].filter(Boolean);
+    return parts.join(" \xB7 ");
+  }
+  async function updateItemMeasurements(key, nextM) {
+    const { items = [] } = await chrome.storage.local.get("items");
+    const updated = items.map((it) => {
+      if (keyOf(it) !== key) return it;
+      const copy = { ...it };
+      if (nextM && Object.keys(nextM).length > 0) copy.measurements = nextM;
+      else delete copy.measurements;
+      return copy;
+    });
+    await chrome.storage.local.set({ items: updated });
+  }
+  // Renders size-chart dropdown and Chest / Length / Shoulder inputs (in inches) for selected try-on items.
+  function renderSelectedMeasurements(picks) {
+    const card = $("itemFitCard");
+    const box = $("itemFitRows");
+    box.textContent = "";
+    card.classList.toggle("hidden", picks.length === 0);
+    if (picks.length === 0) return;
+    for (const it of picks) {
+      const k = keyOf(it);
+      const wrap = document.createElement("div");
+      wrap.className = "fit-item";
+      const name = document.createElement("div");
+      name.className = "fit-name";
+      name.textContent = it.title;
+      wrap.appendChild(name);
+      const m = { ...it.measurements ?? {} };
+      const fields = [
+        ["Chest (in)", "chestIn", "40"],
+        ["Length (in)", "frontLengthIn", "28"],
+        ["Shoulder (in)", "acrossShoulderIn", "18"]
+      ];
+      const inputs = new Map();
+      if (it.sizeChart?.length) {
+        const sel = document.createElement("select");
+        const blank = document.createElement("option");
+        blank.value = "";
+        blank.textContent = "Select size from chart (or enter below)";
+        sel.appendChild(blank);
+        it.sizeChart.forEach((row2, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(idx);
+          const dims = [row2.chestIn ? `${row2.chestIn}"` : "\u2014", row2.frontLengthIn ? `${row2.frontLengthIn}"` : "\u2014", row2.acrossShoulderIn ? `${row2.acrossShoulderIn}"` : "\u2014"].join(" / ");
+          opt.textContent = `${row2.size ? `Size ${row2.size}` : `Row ${idx + 1}`} (${dims})`;
+          if (m.size && row2.size && m.size.toLowerCase() === row2.size.toLowerCase()) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.onchange = () => {
+          if (sel.value === "") return;
+          const chosen = it.sizeChart[Number(sel.value)];
+          if (!chosen) return;
+          for (const [, prop] of fields) {
+            const inp = inputs.get(prop);
+            if (inp) inp.value = chosen[prop] !== void 0 ? String(chosen[prop]) : "";
+          }
+          void updateItemMeasurements(k, { ...chosen });
+        };
+        wrap.appendChild(sel);
+      }
+      const row = document.createElement("div");
+      row.className = "row";
+      for (const [label, prop, placeholder] of fields) {
+        const col = document.createElement("div");
+        const lab = document.createElement("label");
+        lab.className = "f";
+        lab.textContent = label;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "0.5";
+        inp.min = "5";
+        inp.max = "90";
+        inp.placeholder = placeholder;
+        if (m[prop] !== void 0) inp.value = String(m[prop]);
+        inp.onchange = () => {
+          const next = { ...it.measurements ?? {} };
+          for (const [, p] of fields) {
+            const v = Number(inputs.get(p)?.value);
+            if (v > 0) next[p] = round1(v);
+            else delete next[p];
+          }
+          void updateItemMeasurements(k, next);
+        };
+        inputs.set(prop, inp);
+        col.append(lab, inp);
+        row.appendChild(col);
+      }
+      wrap.appendChild(row);
+      box.appendChild(wrap);
+    }
+  }
   async function renderItems() {
     const { items: stored = [] } = await chrome.storage.local.get("items");
     const items = stored.filter((i) => isProductImage(i.imageUrl, i.marketplace));
@@ -431,13 +667,29 @@
       };
       card.onclick = () => {
         if (selected.has(k)) selected.delete(k);
-        else if (selected.size < maxGarments) selected.add(k);
-        else return status("tryStatus", `Pick up to ${maxGarments} items.`, "err");
+        else {
+          const slot = slotOf(it);
+          const clash = slot ? items.find((o) => selected.has(keyOf(o)) && slotOf(o) === slot) : null;
+          if (clash) {
+            selected.delete(keyOf(clash));
+            status("tryStatus", `Only one ${slot === "onepiece" ? "dress/one-piece" : slot} can be worn at a time, so I swapped your earlier pick.`);
+          } else if (selected.size >= maxGarments) return status("tryStatus", `Pick up to ${maxGarments} items.`, "err");
+          selected.add(k);
+        }
         void renderItems();
       };
-      card.append(img, t, x);
+      const badge = badgeText(it.measurements);
+      if (badge) {
+        const sz = document.createElement("span");
+        sz.className = "sz";
+        sz.textContent = badge;
+        card.append(img, sz, t, x);
+      } else {
+        card.append(img, t, x);
+      }
       box.appendChild(card);
     }
+    renderSelectedMeasurements(items.filter((i) => selected.has(keyOf(i))));
     if (!$("tryOn").classList.contains("loading")) $("tryOn").textContent = selected.size === 0 ? "Try on (pick products above)" : `Try on ${selected.size} of ${maxGarments} items`;
   }
   $("clear").onclick = async () => {
@@ -477,7 +729,14 @@
           if (i === 0) throw e;
           return null;
         })));
-        return { title: p.title, images: imgs.filter((x) => x !== null) };
+        const m = p.measurements;
+        const measurements = m && (m.size || m.chestIn || m.frontLengthIn || m.acrossShoulderIn) ? {
+          ...m.size ? { size: m.size } : {},
+          ...m.chestIn ? { chestCm: inToCm(m.chestIn) } : {},
+          ...m.frontLengthIn ? { frontLengthCm: inToCm(m.frontLengthIn) } : {},
+          ...m.acrossShoulderIn ? { acrossShoulderCm: inToCm(m.acrossShoulderIn) } : {}
+        } : void 0;
+        return { title: p.title, images: imgs.filter((x) => x !== null), ...measurements ? { measurements } : {} };
       }));
       const r = await api("/v1/me/try-on", {
         method: "POST",
@@ -502,7 +761,7 @@
       if (r.styling) line(`How to wear it: ${r.styling}`);
       for (const a2 of r.advice ?? []) line(`${picks[a2.item - 1]?.title.slice(0, 40) ?? `Item ${a2.item}`}: ${a2.verdict}`);
       for (const n of r.notes ?? []) line(n);
-      for (const p of picks) {
+      for (const p of wornPicks(picks, r)) {
         const b = document.createElement("a");
         b.href = p.url;
         b.textContent = `Buy on ${STORE_NAMES[p.marketplace] ?? p.marketplace}: ${p.title.slice(0, 28)}`;
@@ -512,7 +771,25 @@
         };
         box.append(b);
       }
-      line("Blift may earn a commission when you buy through these links. It doesn't change the price.");
+      const acc = accessoriesOf(r);
+      if (acc.length > 0) {
+        const h = document.createElement("p");
+        h.className = "status";
+        h.textContent = "Accessories that would look good on you";
+        box.append(h);
+        for (const p of acc) {
+          if (p.reason) line(p.reason);
+          const b = document.createElement("a");
+          b.href = p.url;
+          const store = STORE_NAMES[p.marketplace];
+          b.textContent = `${p.category ? `${p.category[0].toUpperCase()}${p.category.slice(1)}: ` : ""}${p.title.slice(0, 32)}${store ? ` \u00B7 ${store}` : ""}`;
+          b.onclick = (e) => {
+            e.preventDefault();
+            void buy(p);
+          };
+          box.append(b);
+        }
+      }
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
       $("result").textContent = "";

@@ -88,6 +88,110 @@
     }
     return out;
   }
+  function round1(n) {
+    return Math.round(n * 10) / 10;
+  }
+  function parseMeasure(raw, unit) {
+    if (!raw) return void 0;
+    const s = raw.replace(/\s+/g, " ").trim();
+    const range = /(\d+(?:\.\d+)?)\s*[-–—to]+\s*(\d+(?:\.\d+)?)/i.exec(s);
+    const n = range ? (Number(range[1]) + Number(range[2])) / 2 : Number(/(\d+(?:\.\d+)?)/.exec(s)?.[1]);
+    if (!Number.isFinite(n) || n <= 0) return void 0;
+    const inches = unit === "cm" ? n / 2.54 : n;
+    return inches >= 5 && inches <= 100 ? round1(inches) : void 0;
+  }
+  function cleanSizeLabel(raw) {
+    if (!raw) return void 0;
+    const first = raw.split(/\r?\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
+    const cleaned = first.replace(/^(size|select)\s*[:\-]?\s*/i, "").trim();
+    return cleaned && cleaned.length <= 20 ? cleaned : void 0;
+  }
+  function selectedSizeOf(doc, m) {
+    if (m === "myntra") {
+      const el2 = doc.querySelector(".size-buttons-size-button-selected .size-buttons-unified-size, .size-buttons-size-button-selected p, .size-buttons-size-button-selected");
+      return cleanSizeLabel(el2?.textContent ?? void 0);
+    }
+    if (m === "amazon") {
+      const sel = doc.querySelector("#native_dropdown_selected_size_name");
+      const opt = sel?.selectedOptions?.[0]?.textContent;
+      if (opt && !/select/i.test(opt)) return cleanSizeLabel(opt);
+      return cleanSizeLabel(text(doc, '#variation_size_name .selection, [id^="size_name_"][aria-checked="true"]'));
+    }
+    const el = doc.querySelector('[class*="size"][class*="selected" i], [class*="size"][class*="active" i], button[aria-pressed="true"][class*="size" i]');
+    return cleanSizeLabel(el?.textContent ?? void 0);
+  }
+  function isRowHighlighted(tr) {
+    if (/selected|active|highlight|current/i.test(tr.className || "")) return true;
+    if (tr.getAttribute("aria-selected") === "true" || tr.getAttribute("aria-checked") === "true") return true;
+    if (tr.querySelector("input:checked")) return true;
+    const cells = Array.from(tr.querySelectorAll("td, th"));
+    return cells.length > 0 && cells.some((c) => {
+      if (c.querySelector("b, strong")) return true;
+      const fw = c.style?.fontWeight;
+      return fw === "bold" || Number(fw) >= 600;
+    });
+  }
+  // Scrapes Chest, Front Length, and Across Shoulder size-chart tables and selected size from product pages.
+  function extractSizeChart(doc, m) {
+    const selectedLabel = selectedSizeOf(doc, m);
+    for (const table of Array.from(doc.querySelectorAll("table"))) {
+      const allRows = Array.from(table.querySelectorAll("tr"));
+      if (allRows.length < 2) continue;
+      const headerRow = table.querySelector("thead tr") ?? allRows[0];
+      const headers = Array.from(headerRow.querySelectorAll("th, td")).map((c) => c.textContent?.replace(/\s+/g, " ").trim() ?? "");
+      if (headers.length < 2) continue;
+      let sizeCol = -1;
+      let chestCol = -1;
+      let lengthCol = -1;
+      let shoulderCol = -1;
+      const units = headers.map((h) => /\(\s*cm\s*\)|\bcm\b/i.test(h) ? "cm" : "in");
+      headers.forEach((h, idx) => {
+        if (sizeCol < 0 && /\b(size|brand\s*size|standard\s*size)\b/i.test(h)) sizeCol = idx;
+        else if (/\b(chest|bust)\b/i.test(h)) {
+          if (chestCol < 0 || !/\bto\s*fit\b/i.test(h)) chestCol = idx;
+        } else if (lengthCol < 0 && /\b(front\s*length|garment\s*length|length)\b/i.test(h)) lengthCol = idx;
+        else if (shoulderCol < 0 && /\b(across\s*shoulder|shoulder(\s*width)?)\b/i.test(h)) shoulderCol = idx;
+      });
+      if (chestCol < 0 && lengthCol < 0 && shoulderCol < 0) continue;
+      const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
+      const dataRows = bodyRows.length && bodyRows[0] !== headerRow ? bodyRows : allRows.slice(1);
+      const parsed = [];
+      for (const tr of dataRows) {
+        const cells = Array.from(tr.querySelectorAll("td, th")).map((c) => c.textContent?.replace(/\s+/g, " ").trim() ?? "");
+        if (!cells.length) continue;
+        const item = {};
+        if (sizeCol >= 0) {
+          const s = cleanSizeLabel(cells[sizeCol]);
+          if (s) item.size = s;
+        }
+        if (chestCol >= 0) {
+          const v = parseMeasure(cells[chestCol], units[chestCol]);
+          if (v !== void 0) item.chestIn = v;
+        }
+        if (lengthCol >= 0) {
+          const v = parseMeasure(cells[lengthCol], units[lengthCol]);
+          if (v !== void 0) item.frontLengthIn = v;
+        }
+        if (shoulderCol >= 0) {
+          const v = parseMeasure(cells[shoulderCol], units[shoulderCol]);
+          if (v !== void 0) item.acrossShoulderIn = v;
+        }
+        if (item.chestIn !== void 0 || item.frontLengthIn !== void 0 || item.acrossShoulderIn !== void 0) {
+          parsed.push({ row: item, highlighted: isRowHighlighted(tr) });
+        }
+      }
+      if (parsed.length > 0) {
+        const byHighlight = parsed.find((p) => p.highlighted)?.row;
+        const byLabel = selectedLabel ? parsed.find((p) => p.row.size?.toLowerCase() === selectedLabel.toLowerCase())?.row : void 0;
+        const selected = byHighlight ?? byLabel;
+        return {
+          rows: parsed.map((p) => p.row),
+          ...selected ? { selected } : selectedLabel ? { selected: { size: selectedLabel } } : {}
+        };
+      }
+    }
+    return { rows: [], ...selectedLabel ? { selected: { size: selectedLabel } } : {} };
+  }
   function isProductPage(url, m) {
     const p = url.pathname;
     if (m === "amazon") return /\/(?:dp|gp\/product)\/[A-Z0-9]{10}/i.test(p);
@@ -173,24 +277,48 @@
       if (alts.length >= MAX_ALT_IMAGES) break;
     }
     if (alts.length) product.altImageUrls = alts;
+    const chart = extractSizeChart(doc, m);
+    if (chart.selected) product.measurements = chart.selected;
+    if (chart.rows.length) product.sizeChart = chart.rows;
     return product;
   }
 
   // src/content.ts
   var DWELL_MS = 3e3;
   var lastUrl = "";
+  var lastSig = "";
   var timer;
+  var updateTimer;
+  function sigOf(p) {
+    return p ? JSON.stringify({ m: p.measurements ?? null, c: p.sizeChart ?? null }) : "";
+  }
   function check() {
     if (location.href === lastUrl) return;
     lastUrl = location.href;
+    lastSig = "";
     if (timer !== void 0) clearTimeout(timer);
     timer = window.setTimeout(() => {
       const product = extractProduct(document, location.href);
       if (!product) return;
+      lastSig = sigOf(product);
       const msg = { type: "product-viewed", product };
       chrome.runtime.sendMessage(msg).catch(() => void 0);
     }, DWELL_MS);
   }
+  function refreshMeasurements() {
+    if (updateTimer !== void 0) clearTimeout(updateTimer);
+    updateTimer = window.setTimeout(() => {
+      if (!lastSig) return;
+      const product = extractProduct(document, location.href);
+      const nextSig = sigOf(product);
+      if (!product || !nextSig || nextSig === lastSig) return;
+      lastSig = nextSig;
+      const msg = { type: "product-updated", product };
+      chrome.runtime.sendMessage(msg).catch(() => void 0);
+    }, 450);
+  }
   check();
   setInterval(check, 1e3);
+  document.addEventListener("click", refreshMeasurements, true);
+  document.addEventListener("change", refreshMeasurements, true);
 })();
