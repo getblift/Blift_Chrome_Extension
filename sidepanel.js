@@ -177,6 +177,119 @@
     }
     box.append(wrap);
   }
+  // Rating under a result: thumbs up or down, then optional tap reasons and an optional short note.
+  // Sent as the server's existing `result_rated` event (POST /v1/events) and tied to the try-on by trace_id.
+  // The buttons show only when the server returned a traceId, which it does only when the shopper allowed
+  // analytics. Tapping a thumb saves the rating at once; "Send feedback" sends the same event again with the
+  // reasons and note, so analysis should keep the latest result_rated per trace_id.
+  var sessionId = crypto.randomUUID();
+  var RATE_REASONS = {
+    up: [["looks_like_me", "Looks like me"], ["colours_work", "Colours work"], ["good_fit", "Good fit"], ["great_outfit", "Great outfit"]],
+    down: [["not_me", "Doesn't look like me"], ["fit_off", "Fit looks off"], ["colours_wrong", "Colours wrong"], ["not_my_style", "Not my style"]]
+  };
+  async function sendRating(traceId, rating, reasons, note, drawn) {
+    const props = { trace_id: traceId, rating, items_drawn: drawn, has_detail: reasons.length > 0 || note !== "" };
+    if (reasons.length) props.reasons = reasons.join(",");
+    if (note) props.note = note;
+    await api("/v1/events", {
+      method: "POST",
+      body: JSON.stringify({
+        consent: true,
+        device: { platform: "web", appVersion: chrome.runtime.getManifest().version.slice(0, 20) },
+        events: [{ name: "result_rated", at: (/* @__PURE__ */ new Date()).toISOString(), sessionId, props }]
+      })
+    });
+  }
+  function renderRating(box, traceId, drawn) {
+    if (typeof traceId !== "string" || traceId === "") return;
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    };
+    const wrap = el("div", "rate");
+    const row = el("div", "rate-row");
+    const detail = el("div", "rate-detail hidden");
+    const chips = el("div", "rate-chips");
+    const note = el("textarea", "rate-note");
+    note.maxLength = 200;
+    note.rows = 2;
+    note.placeholder = "Anything else? (optional)";
+    note.setAttribute("aria-label", "Short note, optional");
+    const hint = el("p", "rate-hint", "Optional. Please leave out personal details.");
+    const send = el("button", "rate-send", "Send feedback");
+    send.type = "button";
+    const msg = el("p", "rate-msg");
+    msg.setAttribute("aria-live", "polite");
+    const buttons = {
+      up: el("button", "rate-btn", "\u{1F44D} Like it"),
+      down: el("button", "rate-btn", "\u{1F44E} Not for me")
+    };
+    let rating = null;
+    let chosen = /* @__PURE__ */ new Set();
+    const save = async (reasons, text) => {
+      try {
+        await sendRating(traceId, rating, reasons, text, drawn);
+        return true;
+      } catch {
+        msg.textContent = "Couldn't save that. Please try again.";
+        return false;
+      }
+    };
+    const pick = async (which) => {
+      if (rating === which) return;
+      rating = which;
+      chosen = /* @__PURE__ */ new Set();
+      note.value = "";
+      for (const k of ["up", "down"]) {
+        buttons[k].classList.toggle("on", k === which);
+        buttons[k].setAttribute("aria-pressed", String(k === which));
+      }
+      chips.textContent = "";
+      for (const [code, label] of RATE_REASONS[which]) {
+        const c = el("button", "rate-chip", label);
+        c.type = "button";
+        c.setAttribute("aria-pressed", "false");
+        c.onclick = () => {
+          if (chosen.has(code)) chosen.delete(code);
+          else chosen.add(code);
+          c.classList.toggle("on", chosen.has(code));
+          c.setAttribute("aria-pressed", String(chosen.has(code)));
+        };
+        chips.append(c);
+      }
+      detail.classList.remove("hidden");
+      send.disabled = false;
+      send.textContent = "Send feedback";
+      msg.textContent = "";
+      if (await save([], "")) msg.textContent = "Thanks, noted. Add details below if you like.";
+    };
+    send.onclick = async () => {
+      const text = note.value.trim().slice(0, 200);
+      const reasons = [...chosen];
+      if (reasons.length === 0 && text === "") {
+        msg.textContent = "Thanks, noted.";
+        return;
+      }
+      send.disabled = true;
+      if (await save(reasons, text)) {
+        msg.textContent = "Thanks, that helps us style you better.";
+        send.textContent = "Sent";
+      } else {
+        send.disabled = false;
+      }
+    };
+    for (const k of ["up", "down"]) {
+      buttons[k].type = "button";
+      buttons[k].setAttribute("aria-pressed", "false");
+      buttons[k].onclick = () => void pick(k);
+      row.append(buttons[k]);
+    }
+    detail.append(chips, note, hint, send);
+    wrap.append(el("p", "rate-title", "How does this look on you?"), row, detail, msg);
+    box.append(wrap);
+  }
   async function enter() {
     const me = await api("/v1/me");
     maxGarments = me.maxGarments ?? 3;
@@ -693,6 +806,7 @@
         box.append(b);
       }
       renderAccessories(box, r.accessories ?? r.suggestedAccessories ?? r.suggested_accessories);
+      renderRating(box, r.traceId, worn.length);
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
       $("result").textContent = "";
