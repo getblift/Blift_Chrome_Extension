@@ -198,6 +198,23 @@
   #result a { display:inline-flex; align-items:center; height:34px; padding:0 14px; margin-top:10px; border-radius:999px; background:var(--btn-bg);
               color:var(--btn-fg); font-size:12px; font-weight:700; text-decoration:none; }
   #result .status { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); color:var(--ink); font-size:12.5px; }
+  /* Rating under a result: thumbs, optional reasons and note. */
+  #result .rate { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  #result .rate-title { margin:0 0 8px; font-size:13px; font-weight:700; color:var(--ink); }
+  #result .rate-row { display:flex; gap:8px; }
+  #result .rate-btn { flex:1; height:36px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink);
+                      font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+  #result .rate-btn.on { background:var(--btn-bg); color:var(--btn-fg); border-color:transparent; }
+  #result .rate-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  #result .rate-chip { height:30px; padding:0 12px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink);
+                       font:inherit; font-size:12px; cursor:pointer; }
+  #result .rate-chip.on { border-color:var(--gold); background:var(--tint-4); }
+  #result .rate-note { width:100%; margin-top:10px; padding:8px 10px; border-radius:12px; border:1px solid var(--line); background:transparent;
+                       color:var(--ink); font:inherit; font-size:12.5px; resize:vertical; }
+  #result .rate-hint, #result .rate-msg { margin:6px 0 0; font-size:11.5px; color:var(--muted); }
+  #result .rate-send { height:34px; padding:0 14px; margin-top:10px; border-radius:999px; border:0; background:var(--btn-bg); color:var(--btn-fg);
+                       font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  #result .rate-send:disabled { opacity:.6; cursor:default; }
   #result .accessories { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   #result .accessories h3 { margin:0 0 4px; font-size:13px; font-weight:700; color:var(--ink); }
   #result .acc { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:8px 0; border-bottom:1px solid var(--line); }
