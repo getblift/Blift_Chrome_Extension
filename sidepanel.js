@@ -108,19 +108,47 @@
   }
   async function api(path, init = {}, retried = false) {
     const { headers, token } = await authHeaders();
-    const res = await fetch(`${API}${path}`, { ...init, headers });
+    const { onStep, ...request } = init;
+    // A try-on can say what it is doing as it goes: one line per step, the answer last. A server that
+    // can't do that yet ignores the header and answers as usual.
+    if (onStep) headers.accept = `${STEPS_TYPE}, application/json`;
+    const res = await fetch(`${API}${path}`, { ...request, headers });
+    if (onStep && res.ok && (res.headers.get("content-type") ?? "").includes(STEPS_TYPE)) return readSteps(res, onStep);
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && token && !retried) {
       await forgetGoogleToken();
       return api(path, init, true);
     }
-    if (!res.ok) {
-      // The rest of the answer travels with the error, so a refused try-on can say why (renderRefusal).
-      const err = new Error(body.error ?? `Request failed (${res.status})`);
-      err.answer = body;
-      throw err;
-    }
+    if (!res.ok) throw apiError(body, res.status);
     return body;
+  }
+  // The rest of the answer travels with the error, so a refused try-on can say why (renderRefusal).
+  function apiError(body, code) {
+    const err = new Error(body.error ?? `Request failed (${code})`);
+    err.answer = body;
+    return err;
+  }
+  var STEPS_TYPE = "application/x-ndjson";
+  async function readSteps(res, onStep) {
+    const lost = "The connection dropped before your picture was ready. Please try again.";
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => { throw new Error(lost); });
+      rest += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = rest.split("\n");
+      rest = done ? "" : lines.pop();
+      for (const l of lines) {
+        if (!l.trim()) continue;
+        let msg;
+        try { msg = JSON.parse(l); } catch { throw new Error(lost); }
+        if (msg.step) onStep(msg.step);
+        else if (msg.status >= 200 && msg.status < 300) return msg.body;
+        else throw apiError(msg.body ?? {}, msg.status);
+      }
+      if (done) throw new Error(lost);
+    }
   }
   var maxGarments = 3;
   var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
@@ -837,6 +865,64 @@
     await chrome.storage.local.set({ items: [] });
     await chrome.action.setBadgeText({ text: "" });
   };
+  // The waiting screen: what is really happening (the server says when each step starts) and how long
+  // it has taken. No countdown: a redraw can double the wait, and a clock that hits zero and keeps
+  // going is worse than none. Only the step is read out by screen readers, not the ticking seconds.
+  var WAIT_STEPS = [["items", "Getting your items ready"], ["reading", "Reading your outfit"], ["drawing", "Drawing you in it"], ["checking", "Checking it looks like you"]];
+  var USUAL_WAIT_S = 60;
+  function showWait(box, button) {
+    const el = (tag, cls, text = "") => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      n.textContent = text;
+      return n;
+    };
+    const t0 = Date.now();
+    let redrawing = false;
+    const skel = el("div", "skel"), shape = el("div", "shape"), card = el("div", "wait");
+    const label = el("p", "wait-now"), list = el("ol", "wait-steps"), time = el("p", "wait-time"), bar = el("div", "progress");
+    label.setAttribute("role", "status");
+    list.setAttribute("aria-hidden", "true");
+    const rows = WAIT_STEPS.map(([, text]) => el("li", "", text));
+    list.append(...rows);
+    bar.append(el("i", ""));
+    card.append(label, list, time);
+    shape.append(card);
+    skel.append(shape, bar);
+    box.replaceChildren(skel);
+    const say = (text) => {
+      label.textContent = `${text}\u2026`;
+      button.replaceChildren(el("span", "spin"), el("span", "", `${text}\u2026`));
+    };
+    const mark = (at) => rows.forEach((r, i) => { r.className = i < at ? "past" : i === at ? "now" : ""; });
+    const tick = () => {
+      const s = Math.round((Date.now() - t0) / 1e3);
+      const past = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+      time.textContent = `${past} so far. ${redrawing ? "This one needs a little longer." : s <= USUAL_WAIT_S ? "Usually 30 to 60 seconds." : "Taking longer than usual, still working."}`;
+    };
+    say(WAIT_STEPS[0][1]);
+    mark(0);
+    tick();
+    const timer = setInterval(tick, 1e3);
+    return {
+      // Everything is with the server. One that doesn't report steps gets a plain message: we don't guess.
+      sent() {
+        list.classList.add("hidden");
+        say("Making your picture");
+      },
+      step(name) {
+        redrawing ||= name === "redrawing";
+        const at = WAIT_STEPS.findIndex(([k]) => k === (name === "redrawing" ? "drawing" : name));
+        if (at < 0) return; // a step this version doesn't know
+        list.classList.remove("hidden");
+        rows[2].textContent = redrawing ? "Fixing a detail, one more try" : WAIT_STEPS[2][1];
+        say(rows[at].textContent);
+        mark(at);
+        tick();
+      },
+      stop() { clearInterval(timer); }
+    };
+  }
   $("tryOn").onclick = async () => {
     const { items = [] } = await chrome.storage.local.get("items");
     // In the order the user tapped them (a Set keeps insertion order): when several items share a
@@ -848,22 +934,11 @@
     const s = await getSession();
     $("tryOn").disabled = true;
     $("tryOn").classList.add("loading");
-    const msgs = ["Preparing your items\u2026", "Reading your photo\u2026", "Matching colours and fit\u2026", "Dressing you\u2026", "Creating your outfit\u2026", "Adding the finishing touches\u2026"];
-    let mi = 0;
-    const setMsg = () => {
-      const m = msgs[Math.min(mi++, msgs.length - 1)];
-      $("tryOn").innerHTML = '<span class="spin"></span><span></span>';
-      $("tryOn").lastChild.textContent = m;
-      const l = $("skelLabel");
-      if (l) l.textContent = m;
-    };
-    $("result").innerHTML = '<div class="skel"><div class="shape"><span id="skelLabel"></span></div><div class="ln"></div><div class="ln s"></div><div class="progress"><i></i></div></div>';
-    setMsg();
-    const msgTimer = setInterval(setMsg, 6000);
+    const wait = showWait($("result"), $("tryOn"));
     $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
     const t0 = Date.now();
     try {
-      status("tryStatus", "Generating in the background \u2013 usually 30\u201360 seconds. You can keep browsing.");
+      status("tryStatus", "You can keep browsing while you wait.");
       const per = Math.max(1, Math.min(4, Math.floor(12 / picks.length)));
       const garments = await Promise.all(picks.map(async (p) => {
         const urls = [p.imageUrl, ...p.altImageUrls ?? []].slice(0, per);
@@ -875,8 +950,10 @@
         const size = label ? { ...p.size ?? {}, label } : void 0;
         return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {} };
       }));
+      wait.sent();
       const r = await api("/v1/me/try-on", {
         method: "POST",
+        onStep: wait.step,
         body: JSON.stringify({ garments, occasion: $("occasion").value || s.occasion, prompt: $("prompt").value })
       });
       refusalsInARow = 0;
@@ -930,7 +1007,7 @@
         status("tryStatus", err.message, "err");
       }
     } finally {
-      clearInterval(msgTimer);
+      wait.stop();
       $("tryOn").classList.remove("loading");
       $("tryOn").disabled = false;
       void renderItems();

@@ -249,10 +249,19 @@
   .btn.done:disabled { cursor:default; animation:none; background:var(--btn-bg); color:var(--btn-fg); }
   @keyframes spin { to { transform:rotate(360deg); } }
   .skel { display:flex; flex-direction:column; gap:10px; }
-  .skel .shape, .skel .ln { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
+  .skel .shape { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
   .skel .shape { aspect-ratio:4/5; position:relative; display:grid; place-items:center; }
-  .skel .shape span { font-size:13px; font-weight:700; color:var(--ink); background:var(--card); padding:8px 14px; border-radius:999px; box-shadow:var(--shadow); }
-  .skel .ln { height:12px; border-radius:6px; } .skel .ln.s { width:60%; }
+  .wait { background:var(--card); color:var(--ink); border-radius:16px; box-shadow:var(--shadow); padding:16px 18px; width:min(250px,86%); box-sizing:border-box; }
+  .wait p { margin:0; }
+  .wait-now { font-size:14px; font-weight:700; }
+  .wait-steps { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:9px; font-size:13px; }
+  .wait-steps li { display:flex; align-items:center; gap:9px; opacity:.55; }
+  .wait-steps li::before { content:""; box-sizing:border-box; flex:none; width:16px; height:16px; border-radius:50%; border:2px solid currentColor; opacity:.5; }
+  .wait-steps li.now { opacity:1; font-weight:700; }
+  .wait-steps li.now::before { opacity:1; border-color:var(--gold-2); border-right-color:transparent; animation:spin .9s linear infinite; }
+  .wait-steps li.past { opacity:.85; }
+  .wait-steps li.past::before { content:"\2713"; opacity:1; border:0; background:var(--gold-2); color:#17231c; font-size:11px; font-weight:800; line-height:16px; text-align:center; }
+  .wait .wait-time { margin-top:12px; font-size:12px; opacity:.75; font-variant-numeric:tabular-nums; }
   .progress { height:4px; border-radius:4px; overflow:hidden; background:var(--line); margin-top:10px; }
   .progress i { display:block; height:100%; width:35%; border-radius:4px; background:var(--gold-2); animation:slide 1.3s ease-in-out infinite; }
   @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
