@@ -14,6 +14,10 @@
     if (m === "amazon") return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes("/images/i/");
     if (m === "flipkart") return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes("/image/");
     if (m === "ajio") return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+    if (m === "snitch") return u.hostname === "cdn.shopify.com" && path.startsWith("/s/files/");
+    if (m === "zara") return u.hostname === "static.zara.net" && /^\/(assets\/public|photos)\//.test(path);
+    if (m === "hm") return u.hostname === "image.hm.com" && path.startsWith("/assets/");
+    if (m === "souledstore") return u.hostname === "prod-img.thesouledstore.com" && path.startsWith("/public/");
     return true;
   }
 
@@ -123,7 +127,7 @@
     return body;
   }
   var maxGarments = 3;
-  var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
+  var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra", snitch: "Snitch", zara: "Zara", hm: "H&M", souledstore: "The Souled Store" };
   async function buy(p, source = "extension_buy") {
     let url = p.url;
     if (p.marketplace !== "myntra") {
