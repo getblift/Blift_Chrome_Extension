@@ -497,9 +497,34 @@
     hip: {
       cm: { min: 50, max: 200, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
       in: { min: 20, max: 78.5, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
+    },
+    // One box for whichever length the shopper knows; LENGTHS sets its range.
+    bodyLength: {
+      cm: { min: 25, max: 150, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      in: { min: 10, max: 59, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
     }
   };
-  var fieldUnits = { height: "cm", weight: "kg", chest: "cm", waist: "cm", hip: "cm" };
+  // Leg or torso length: the profile field is the key plus Cm or In. Ranges as on the server.
+  var LENGTHS = {
+    innerLeg: { name: "Inner leg", min: 45, max: 120, how: "From the crotch down the inside of your leg to the ankle bone. Often printed on trouser labels as inseam or L." },
+    outerLeg: { name: "Outer leg", min: 60, max: 150, how: "From where you wear your trousers at the waist, down the side to the ankle bone." },
+    torsoLength: { name: "Torso", min: 25, max: 80, how: "From the bony bump at the base of your neck, down your back to your waist." }
+  };
+  var LENGTH_WHY = "If you know one, we can tell you where trousers will end on you.";
+  function showLength(kind) {
+    const l = LENGTHS[kind];
+    $("lengthKind").value = l ? kind : "";
+    $("lengthBox").classList.toggle("hidden", !l);
+    $("lengthHow").textContent = l ? l.how : LENGTH_WHY;
+    $("lengthLabel").textContent = l ? l.name : "Length";
+  }
+  // A number typed for one length is wrong for another, so changing the kind empties the box.
+  $("lengthKind").onchange = () => {
+    $("bodyLength").value = "";
+    showLength($("lengthKind").value);
+  };
+  showLength("");
+  var fieldUnits = { height: "cm", weight: "kg", chest: "cm", waist: "cm", hip: "cm", bodyLength: "cm" };
   function unitPrefsKey() {
     const email = $("who").textContent;
     return email && email !== "Not signed in" ? `unitPrefs:${email}` : "unitPrefs";
@@ -564,6 +589,15 @@
       if (u === "in" && typeof p[inKey] === "number") $(field).value = String(p[inKey]);
       else if (typeof p[cmKey] === "number") $(field).value = String(UNIT_SPEC[field][u].fromBase(p[cmKey]));
     }
+    const lengthKind = Object.keys(LENGTHS).find((k) => typeof p[`${k}Cm`] === "number" || typeof p[`${k}In`] === "number") ?? "";
+    showLength(lengthKind);
+    const lUnit = [units[lengthKind], storedPrefs.bodyLength].find((u) => u === "in" || u === "cm") ?? "cm";
+    setFieldUnit("bodyLength", lUnit, false);
+    $("bodyLength").value = "";
+    if (lengthKind) {
+      const cm = p[`${lengthKind}Cm`], inches = p[`${lengthKind}In`];
+      $("bodyLength").value = String(lUnit === "in" ? inches ?? cmToIn(cm) : round1(cm ?? inToCm(inches)));
+    }
     if (p.usualSize) $("usualSize").value = String(p.usualSize);
     if (p.fit) $("fit").value = String(p.fit);
     if (p.undertone) $("undertone").value = String(p.undertone);
@@ -620,11 +654,12 @@
     const heightRaw = Number($("height").value);
     const weightRaw = Number($("weight").value);
     const undertone = $("undertone").value;
+    const { bodyLength: lengthUnit, ...measurementUnits } = fieldUnits;
     const profile = {
       fit: $("fit").value,
       heightUnit: hUnit,
       weightUnit: wUnit,
-      measurementUnits: { ...fieldUnits },
+      measurementUnits,
       heightCm: Number.isFinite(heightRaw) && heightRaw > 0 ? UNIT_SPEC.height[hUnit].toBase(heightRaw) : 0,
       ...(Number.isFinite(heightRaw) && heightRaw > 0 ? { heightIn: hUnit === "in" ? round1(heightRaw) : cmToIn(heightRaw) } : {})
     };
@@ -641,6 +676,13 @@
         profile[inKey] = u === "in" ? round1(v) : cmToIn(v);
       }
     }
+    const lengthKind = $("lengthKind").value;
+    const length = Number($("bodyLength").value);
+    if (LENGTHS[lengthKind] && Number.isFinite(length) && length > 0) {
+      profile[`${lengthKind}Cm`] = UNIT_SPEC.bodyLength[lengthUnit].toBase(length);
+      profile[`${lengthKind}In`] = lengthUnit === "in" ? round1(length) : cmToIn(length);
+      measurementUnits[lengthKind] = lengthUnit;
+    }
     if ($("usualSize").value) profile.usualSize = $("usualSize").value;
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
@@ -653,6 +695,12 @@
     if (profile.chestCm !== undefined && (profile.chestCm < 50 || profile.chestCm > 200)) return "Chest must be between 50 and 200 cm (20\u201378.5 in).";
     if (profile.waistCm !== undefined && (profile.waistCm < 40 || profile.waistCm > 200)) return "Waist must be between 40 and 200 cm (16\u201378.5 in).";
     if (profile.hipCm !== undefined && (profile.hipCm < 50 || profile.hipCm > 200)) return "Hips must be between 50 and 200 cm (20\u201378.5 in).";
+    for (const [kind, l] of Object.entries(LENGTHS)) {
+      const cm = profile[`${kind}Cm`];
+      if (cm !== undefined && (cm < l.min || cm > l.max)) return `${l.name} must be between ${l.min} and ${l.max} cm (${cmToIn(l.min)}\u2013${cmToIn(l.max)} in). Check that cm or in is right.`;
+      // The easiest mistake: an outer leg or a whole height typed as something shorter.
+      if (cm !== undefined && cm > profile.heightCm * (kind === "outerLeg" ? 0.7 : 0.6)) return `${l.name} looks too long for your height. Please measure it again, or choose Not sure.`;
+    }
     return "";
   }
   function setSaveBtn(state) {

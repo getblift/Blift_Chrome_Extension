@@ -455,6 +455,19 @@
           </div>
         </div>
         <p class="hint">Measure around the fullest part, over light clothing.</p>
+        <label class="f" for="lengthKind">Leg or torso length (optional)</label>
+        <select id="lengthKind" aria-describedby="lengthHow"><option value="">Not sure</option><option value="innerLeg">Inner leg</option><option value="outerLeg">Outer leg</option><option value="torsoLength">Torso</option></select>
+        <p class="hint" id="lengthHow"></p>
+        <div id="lengthBox" class="hidden">
+          <div class="label-bar">
+            <label class="f" for="bodyLength" id="lengthLabel">Length</label>
+            <div class="unit-toggle" role="group" aria-label="Length unit">
+              <button type="button" class="unit-btn on" data-field="bodyLength" data-unit="cm" aria-pressed="true">cm</button>
+              <button type="button" class="unit-btn" data-field="bodyLength" data-unit="in" aria-pressed="false">in</button>
+            </div>
+          </div>
+          <input id="bodyLength" type="number" step="0.1" placeholder="—">
+        </div>
       </div>
 
       <div class="card">
