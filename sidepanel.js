@@ -114,7 +114,12 @@
       await forgetGoogleToken();
       return api(path, init, true);
     }
-    if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+    if (!res.ok) {
+      // The rest of the answer travels with the error, so a refused try-on can say why (renderRefusal).
+      const err = new Error(body.error ?? `Request failed (${res.status})`);
+      err.answer = body;
+      throw err;
+    }
     return body;
   }
   var maxGarments = 3;
@@ -289,6 +294,40 @@
     detail.append(chips, note, hint, send);
     wrap.append(el("p", "rate-title", "How does this look on you?"), row, detail, msg);
     box.append(wrap);
+  }
+  // A refused try-on: the server drew the look up to three times and showed nothing, because no picture
+  // was true to the shopper. They have waited a minute or more, so this takes the picture's place and
+  // says why in the server's own words. `answer` is the 422 body: error, code, and from newer servers
+  // reasons and attempts. Nothing here is counted against their try-ons.
+  var refusalsInARow = 0;
+  function renderRefusal(box, message, answer) {
+    // "unchecked": our check was down, so another try is the right advice and it says nothing about the look.
+    const unchecked = Array.isArray(answer.reasons) && answer.reasons.includes("unchecked");
+    if (!unchecked) refusalsInARow++;
+    const add = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      n.className = cls;
+      n.textContent = text;
+      card.append(n);
+    };
+    const card = document.createElement("div");
+    card.className = "refusal";
+    card.setAttribute("role", "status");
+    add("p", "refusal-title", "No picture this time");
+    add("p", "refusal-why", message);
+    if (refusalsInARow >= 2 && !unchecked) {
+      add("p", "refusal-why", `That's ${refusalsInARow} in a row, and we're sorry about the wait. If swapping items hasn't helped, try a different photo of you.`);
+    }
+    // For whoever they report it to: enough to find the try-on, no measurements. The reference exists
+    // only when the shopper allowed analytics.
+    const details = [
+      Array.isArray(answer.reasons) ? answer.reasons.join(", ") : "",
+      typeof answer.attempts === "number" ? `${answer.attempts} ${answer.attempts === 1 ? "try" : "tries"}` : "",
+      typeof answer.traceId === "string" ? `ref ${answer.traceId.slice(0, 8)}` : ""
+    ].filter(Boolean).join(" \xB7 ");
+    if (details) add("p", "refusal-ref", `For Blift support: ${details}`);
+    box.textContent = "";
+    box.append(card);
   }
   async function enter() {
     const me = await api("/v1/me");
@@ -767,6 +806,7 @@
         method: "POST",
         body: JSON.stringify({ garments, occasion: $("occasion").value || s.occasion, prompt: $("prompt").value })
       });
+      refusalsInARow = 0;
       const box = $("result");
       box.textContent = "";
       const img = document.createElement("img");
@@ -809,8 +849,13 @@
       renderRating(box, r.traceId, worn.length);
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
-      $("result").textContent = "";
-      status("tryStatus", err.message, "err");
+      if (err.answer?.code === "not_accurate") {
+        renderRefusal($("result"), err.message, err.answer);
+        status("tryStatus", "");
+      } else {
+        $("result").textContent = "";
+        status("tryStatus", err.message, "err");
+      }
     } finally {
       clearInterval(msgTimer);
       $("tryOn").classList.remove("loading");
