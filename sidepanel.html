@@ -240,6 +240,7 @@
   #photoPreview { max-height:200px; max-width:100%; border-radius:14px; display:block; }
   .drop:has(#photoPreview:not(.hidden)) .ph { display:none; }
   #photoStatus { color:inherit; opacity:.75; }
+  #photoStatus.err { opacity:1; font-size:13px; line-height:1.45; color:var(--ink); background:var(--card); border-left:3px solid #c0442b; border-radius:12px; padding:11px 13px; margin-top:12px; }
 
 
   /* ---------- Try-on loading ---------- */
@@ -296,7 +297,7 @@
   <div class="hero big">
     <div class="logo-badge"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="26" fill="#282D28"/><g transform="translate(64.0,65.28) scale(0.43869541182974015) translate(-77.525,-109.55)"><g fill="#F1EBE0" fill-rule="evenodd"><path d="M0,26 h30 V200 h-30 Z"/><path d="M0,138 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z M30,138 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/></g><path d="M136.89,19.62 Q133.58,50.92 154.68,57.79 Q132.62,56.36 126.23,80.10 Q128.34,55.61 107.12,49.41 Q129.30,50.16 136.89,19.62 Z" fill="#BC9C62"/></g></svg></div>
     <h1>Shop as usual.<br>See it on you.</h1>
-    <p>Blift shows the clothes you find on Amazon, Myntra, Flipkart or Ajio on your own photo, and tells you how to wear them.</p>
+    <p>Pick clothes from <span class="stores">Myntra, Ajio and more</span>. Blift shows them on your own photo and tells you how to wear them.</p>
   </div>
 
   <div class="steps">
@@ -340,7 +341,7 @@
           <span id="trackLabel">Not collecting yet</span>
           <button class="btn small" id="track">Start</button>
         </div>
-        <div class="status" id="trackHint">Press Start, then open a product page on Amazon, Myntra, Flipkart or Ajio. Keep it open for 3 seconds and Blift adds it to your tray.</div>
+        <div class="status" id="trackHint">Press Start, then open a product page on <span class="stores">Myntra, Ajio and more</span>. Keep it open for 3 seconds and Blift adds it to your tray.</div>
       </div>
 
       <div class="sec-head">
@@ -378,7 +379,7 @@
       <div class="hero">
         <div class="eyebrow">Your profile</div>
         <h1>Blift shows clothes<br>on you, not a model.</h1>
-        <p>Pick clothes on Amazon, Myntra, Flipkart or Ajio. Blift puts them on your photo and tells you how to wear them. Add your photo and details once.</p>
+        <p>Pick clothes from <span class="stores">Myntra, Ajio and more</span>. Blift puts them on your photo and tells you how to wear them. Add your photo and details once.</p>
         <label class="drop" for="photo">
           <img id="photoPreview" class="hidden" alt="Your photo">
           <span class="plus ph">+</span>
@@ -386,7 +387,7 @@
           <small class="ph">Stored privately · tap to choose</small>
         </label>
         <input type="file" id="photo" accept="image/*,.heic,.heif" class="vh">
-        <div class="status" id="photoStatus"></div>
+        <div class="status" id="photoStatus" role="status"></div>
       </div>
 
       <div class="card">

@@ -604,6 +604,17 @@
     if (typeof p.skinTone === "number") document.querySelectorAll(".tone")[p.skinTone - 1]?.click();
     void showSavedPhoto(me);
   }
+  // The stores named in the panel's text: fashion stores first, and only those this version really
+  // works on (the manifest's list), so a store is named as soon as its support ships and not before.
+  // Every version also works on Amazon and Flipkart: "and more".
+  var FASHION_STORES = [["myntra.com", "Myntra"], ["ajio.com", "Ajio"], ["zara.com", "Zara"], ["hm.com", "H&M"], ["snitch.com", "Snitch"], ["thesouledstore.com", "The Souled Store"]];
+  function nameStores() {
+    const sites = (chrome.runtime.getManifest().content_scripts ?? []).flatMap((c) => c.matches ?? []);
+    const works = (host) => sites.some((m) => (m.split("/")[2] ?? "").replace(/^\*\./, "").replace(/^www\d*\./, "") === host);
+    const names = FASHION_STORES.filter(([host]) => works(host)).map(([, name]) => name);
+    if (names.length) for (const el of document.querySelectorAll(".stores")) el.textContent = `${names.join(", ")} and more`;
+  }
+  nameStores();
   // The saved photo is kept on our server; draw it again whenever the panel opens, so the box never
   // looks empty while the photo is still there. "hadPhoto" remembers (per account, on this browser)
   // that a photo was saved, so a photo that is really gone gets a clear message instead of a blank box.
@@ -632,19 +643,33 @@
     }
   }
   $("photo").onchange = async (e) => {
-    const f = e.target.files?.[0];
+    const input = e.target;
+    const f = input.files?.[0];
     if (!f) return;
+    const preview = $("photoPreview");
+    const before = preview.classList.contains("hidden") ? null : preview.src;
+    input.disabled = true;
     try {
-      status("photoStatus", "Saving\u2026");
+      status("photoStatus", "Checking your photo\u2026");
       const dataUrl = await toJpegDataUrl(f);
-      $("photoPreview").src = dataUrl;
-      $("photoPreview").classList.remove("hidden");
+      preview.src = dataUrl;
+      preview.classList.remove("hidden");
       await api("/v1/me/photo", { method: "PUT", body: JSON.stringify({ photo: dataUrl }) });
       const email = $("who").textContent;
       if (email) await chrome.storage.local.set({ [`hadPhoto:${email}`]: true });
       status("photoStatus", "Photo saved.", "ok");
     } catch (err) {
-      status("photoStatus", err.message, "err");
+      // The new photo wasn't saved, so it must not stay in the box looking as if it was: the saved
+      // one comes back, or the box is empty again.
+      if (before) preview.src = before;
+      else {
+        preview.classList.add("hidden");
+        preview.removeAttribute("src");
+      }
+      status("photoStatus", before ? `${err.message} We're still using your earlier photo.` : err.message, "err");
+    } finally {
+      input.disabled = false;
+      input.value = ""; // so the same file can be picked again
     }
   };
   var saveTimer;
