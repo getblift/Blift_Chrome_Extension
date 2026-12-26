@@ -1,13 +1,17 @@
 "use strict";
 (() => {
   // ../../packages/site-adapters/src/index.ts
-  var MAX_ALT_IMAGES = 5;
+  var MAX_ALT_IMAGES = 8;
   function marketplaceOf(url) {
     const h = url.hostname;
     if (/(^|\.)amazon\.(in|com|co\.uk|de|ae)$/.test(h)) return "amazon";
     if (/(^|\.)myntra\.com$/.test(h)) return "myntra";
     if (/(^|\.)flipkart\.com$/.test(h)) return "flipkart";
     if (/(^|\.)ajio\.com$/.test(h)) return "ajio";
+    if (/(^|\.)snitch\.(com|co\.in)$/.test(h)) return "snitch";
+    if (/(^|\.)zara\.com$/.test(h)) return "zara";
+    if (/(^|\.)hm\.com$/.test(h)) return "hm";
+    if (/(^|\.)thesouledstore\.com$/.test(h)) return "souledstore";
     return "other";
   }
   function externalIdOf(url, m) {
@@ -16,6 +20,10 @@
     if (m === "myntra") return /\/(\d{5,})\/buy/.exec(p)?.[1] ?? p;
     if (m === "flipkart") return url.searchParams.get("pid") ?? /\/p\/(itm[a-z0-9]+)/i.exec(p)?.[1] ?? p;
     if (m === "ajio") return /\/p\/([a-z0-9_]+)/i.exec(p)?.[1] ?? p;
+    if (m === "snitch") return /\/(\d{6,})\/buy\/?$/.exec(p)?.[1] ?? p;
+    if (m === "zara") return /-p(\d{6,})\.html$/.exec(p)?.[1] ?? p;
+    if (m === "hm") return /productpage\.(\d+)\.html$/.exec(p)?.[1] ?? p;
+    if (m === "souledstore") return /^\/product\/([a-z0-9-]+)\/?$/i.exec(p)?.[1] ?? p;
     return url.origin + p;
   }
   function text(doc, sel) {
@@ -30,7 +38,7 @@
     const n = Number(s.replace(/[^0-9.]/g, ""));
     return Number.isFinite(n) && n > 0 ? n : void 0;
   }
-  function jsonLdProduct(doc) {
+  function jsonLdProduct(doc, url, m) {
     for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
       try {
         const data = JSON.parse(s.textContent ?? "");
@@ -38,12 +46,49 @@
         for (const it of items) {
           const type = it?.["@type"];
           if (type === "Product" || Array.isArray(type) && type.includes("Product")) return it;
+          if (type === "ProductGroup" && url && m) {
+            const g = groupProduct(it, url, m, doc);
+            if (g) return g;
+          }
         }
       } catch {
       }
     }
     return void 0;
   }
+  // Zara and H&M describe a product as a ProductGroup: one entry per colour and size (hasVariant),
+  // checked 26 Dec 2026. Reduced here to this page's colour, so title, photos, price, colour and the
+  // size list are this item's. On a page the store changed without reloading, the data can still be
+  // the previous product's: it is used only when it names the product in the address.
+  function groupProduct(g, url, m, doc) {
+    const id = externalIdOf(url, m);
+    const variants = Array.isArray(g.hasVariant) ? g.hasVariant : [];
+    let mine = variants;
+    if (m === "hm") mine = variants.filter((v) => String(v?.sku ?? "").startsWith(id));
+    if (m === "zara") {
+      if (!String(g.productGroupID ?? g.url ?? "").includes(id) && !variants.some((v) => JSON.stringify(v).includes(id))) return void 0;
+      const v1 = url.searchParams.get("v1");
+      const byColour = v1 ? variants.filter((v) => JSON.stringify(v).includes(v1)) : [];
+      // The page title names the colour shown: "FLUID REGULAR FIT SHIRT - White | ZARA India".
+      const ogColour = /- ([^-|]+) \| ZARA/i.exec(doc.title ?? "")?.[1];
+      mine = byColour.length ? byColour : ogColour ? variants.filter((v) => (v?.color ?? "").toLowerCase() === ogColour.trim().toLowerCase()) : variants;
+      if (!mine.length) mine = variants;
+    }
+    if (!mine.length) return void 0;
+    const first = mine[0];
+    return {
+      name: g.name ?? first?.name,
+      brand: g.brand,
+      description: g.description ?? first?.description,
+      material: g.material,
+      pattern: g.pattern,
+      color: first?.color,
+      image: g.image && m !== "hm" ? g.image : mine.flatMap((v) => allImages(v?.image)),
+      offers: first?.offers,
+      sizes: [...new Set(mine.map((v) => v?.size).filter((x) => typeof x === "string" && x.length <= 16))]
+    };
+  }
+
   function firstImage(v) {
     if (typeof v === "string") return v;
     if (Array.isArray(v)) return firstImage(v[0]);
@@ -72,7 +117,7 @@
   function amazonFullSize(src) {
     return src.replace(/\._[^/]*_(\.[a-z]+)$/i, "$1");
   }
-  function galleryImages(doc, m, ld) {
+  function galleryImages(doc, m, ld, externalId) {
     const out = allImages(ld?.image);
     if (m === "amazon") {
       doc.querySelectorAll("#altImages li.imageThumbnail img, #altImages li.item:not(.videoThumbnail) img").forEach((img) => {
@@ -86,7 +131,116 @@
         if (u) out.push(u);
       });
     }
-    return out;
+    if (m === "ajio") out.push(...ajioGallery(doc, externalId));
+    if (m === "hm") out.unshift(...hmGallery(doc, externalId));
+    return out.map((u) => largeImage(u, m));
+  }
+  // The same photo at the size the store serves for zooming (thumbnails are 78-500 px).
+  function largeImage(src, m) {
+    if (m === "flipkart") return src.replace(/\/image\/\d+\/\d+\//, "/image/832/832/");
+    if (m === "myntra") return src.replace(/\/h_\d+,q_\d+,w_\d+\//, "/h_1440,q_100,w_1080/");
+    return src;
+  }
+  // H&M's page lists one photo per variant; the whole gallery of this colour (7 photos, 2333 px wide,
+  // checked 26 Dec 2026) is in the page's app data under the article number from the address.
+  function hmGallery(doc, articleId) {
+    try {
+      const nd = JSON.parse(doc.getElementById("__NEXT_DATA__")?.textContent ?? "null");
+      const v = nd?.props?.pageProps?.productPageProps?.aemData?.productArticleDetails?.variations?.[articleId];
+      return (Array.isArray(v?.images) ? v.images : []).map((x) => x?.baseUrl ?? x?.image).filter((u) => typeof u === "string").map((u) => u.startsWith("//") ? `https:${u}` : u);
+    } catch {
+      return [];
+    }
+  }
+  // Ajio's page data names only a 78 px thumbnail; its photos load as you scroll. Every view is in
+  // the page source, named after the product code and colour (…-703040806-blue-MODEL2.jpg, checked
+  // 25 Dec 2026). Each size is a separate upload in its own folder, so a URL can't be resized by
+  // editing it: per view, the largest URL the page names is used as it is; the swatch comes last.
+  function ajioGallery(doc, externalId) {
+    const token = (externalId ?? "").replace("_", "-");
+    if (!/^\d{6,}-[a-z]+$/i.test(token)) return [];
+    const re = new RegExp(`https://assets[-a-z]*\\.ajio\\.com/medias/sys_master/[^"'\\s)]*?-${token}-([A-Z0-9]+)\\.jpg`, "gi");
+    const byView = new Map();
+    const width = (u) => Number(/-(\d+)Wx\d+H-/.exec(u)?.[1] ?? 0);
+    for (const mm of doc.documentElement.innerHTML.matchAll(re)) {
+      const view = mm[1].toUpperCase();
+      if (!byView.has(view) || width(mm[0]) > width(byView.get(view))) byView.set(view, mm[0]);
+    }
+    return [...byView.entries()].sort(([a], [b]) => (a === "SWATCH") - (b === "SWATCH") || a.localeCompare(b, "en", { numeric: true })).map(([, u]) => u);
+  }
+
+  // The store's own product facts (colour, fabric, fit, pattern...) and its description, as text for
+  // the describe step on the server. Read from the page data and from key/value rows the stores show
+  // under "Product details" / "Specifications"; capped at 1,500 characters.
+  var DETAIL_KEYS = /^(colou?r|fabric|material|composition|fit|pattern|print|sleeve|neck|collar|length|closure|occasion|style(?! with)|type|wash care|care|transparency|weave|stretch|rise|surface styling|lining|hemline|pockets?)(\b|\s|$)/i;
+  function productDetails(doc, m, ld) {
+    const out = [];
+    const seen = new Set();
+    const tidy = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+    const add = (k, v) => {
+      k = tidy(k).replace(/[:\s]+$/, "");
+      v = tidy(v);
+      if (!k || !v || k.length > 30 || v.length > 200 || !DETAIL_KEYS.test(k)) return;
+      if (seen.has(k.toLowerCase())) return;
+      seen.add(k.toLowerCase());
+      out.push(`${k}: ${v}`);
+    };
+    if (ld) {
+      // A list of colours is the store's colour options (Snitch: "Black, Brown, Green" on a teal shirt).
+      if (ld.color && !/,/.test(String(ld.color))) add("Colour", String(ld.color));
+      if (ld.material) add("Material", String(ld.material));
+      if (ld.pattern) add("Pattern", String(ld.pattern));
+    }
+    // Myntra's specification grid.
+    doc.querySelectorAll(".index-row").forEach((r) => add(r.querySelector(".index-rowKey")?.textContent, r.querySelector(".index-rowValue")?.innerText));
+    // Two-cell table rows (Amazon's overview, Flipkart's specifications) and definition lists.
+    doc.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("th, td");
+      if (cells.length === 2) add(cells[0].textContent, cells[1].textContent);
+    });
+    // Shoppers' reviews also come as label and value ("Length: Spot on" on H&M): not product facts.
+    const inReviews = (el) => Boolean(el.closest('[class*="review" i], [id*="review" i], [data-testid*="review" i]'));
+    doc.querySelectorAll("dt").forEach((dt) => !inReviews(dt) && add(dt.textContent, dt.nextElementSibling?.textContent));
+    // "Key: Value" bullet lines (Ajio's product details, Amazon's bullets).
+    doc.querySelectorAll("li").forEach((li) => {
+      const t = tidy(li.textContent);
+      const kv = t.length < 160 ? /^([A-Za-z][A-Za-z &/]{1,28})\s*[:\-–]\s*(.+)$/.exec(t) : null;
+      if (kv) add(kv[1], kv[2]);
+    });
+    // Rows made of two short blocks, key then value (Flipkart's specifications grid).
+    doc.querySelectorAll("div").forEach((d) => {
+      if (d.childElementCount !== 2 || inReviews(d)) return;
+      const [a, b] = d.children;
+      const k = tidy(a.textContent);
+      if (k.length <= 30 && DETAIL_KEYS.test(k)) add(k, b.textContent);
+    });
+    // "Material & Care: 100% Cotton Machine Wash" as one short block (The Souled Store).
+    doc.querySelectorAll("p, div, li, span").forEach((el) => {
+      if (el.childElementCount > 4 || !/^\s*(material|fabric|composition)/i.test(el.textContent ?? "")) return;
+      const t = tidy(el.innerText ?? el.textContent);
+      const kv = t.length < 120 ? /^((?:material|fabric|composition)(?: & care)?)\s*:\s*(.{3,100})$/i.exec(t) : null;
+      if (kv) add(kv[1], kv[2]);
+      // Or the label alone, values in the next blocks (The Souled Store: "Material & Care:", "100% Cotton", "Machine Wash").
+      const label = /^((?:material|fabric|composition)(?: & care)?)\s*:$/i.exec(t);
+      if (label) {
+        const vals = [];
+        for (let n = el.nextElementSibling; n && vals.length < 3; n = n.nextElementSibling) {
+          const v = tidy(n.textContent);
+          if (!v || /:/.test(v)) break;
+          vals.push(v);
+        }
+        if (vals.length) add(label[1], vals.join(", "));
+      }
+    });
+    let desc = m === "myntra" ? text(doc, ".pdp-product-description-content") : void 0;
+    if (!desc && m === "amazon") desc = [...doc.querySelectorAll("#feature-bullets li")].map((li) => tidy(li.textContent)).filter(Boolean).join(". ") || void 0;
+    desc ??= typeof ld?.description === "string" ? tidy(ld.description) : void 0;
+    desc ??= attr(doc, 'meta[name="description"]', "content");
+    // Store "descriptions" that are only sales text ("Buy … for only Rs. 1799 online") say nothing.
+    if (desc && /\b(buy|shop)\b.*\bonline\b/i.test(desc)) desc = void 0;
+    if (desc) out.push(`Description: ${desc.slice(0, 600)}`);
+    const all = out.join("\n").slice(0, 1500);
+    return all || void 0;
   }
   function isProductPage(url, m) {
     const p = url.pathname;
@@ -94,6 +248,11 @@
     if (m === "myntra") return /\/\d{5,}\/buy\/?$/.test(p);
     if (m === "flipkart") return /\/p\/itm[a-z0-9]+/i.test(p);
     if (m === "ajio") return /\/p\/[a-z0-9_]+/i.test(p);
+    // Snitch category pages also end in /buy (/men-shirts/buy): a product has its number before it.
+    if (m === "snitch") return /^\/[^/]+\/[^/]+\/\d{6,}\/buy\/?$/.test(p);
+    if (m === "zara") return /-p\d{6,}\.html$/.test(p);
+    if (m === "hm") return /\/productpage\.\d+\.html$/.test(p);
+    if (m === "souledstore") return /^\/product\/[a-z0-9-]+\/?$/i.test(p);
     return true;
   }
   function isProductImage(src, m) {
@@ -109,13 +268,17 @@
     if (m === "amazon") return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes("/images/i/");
     if (m === "flipkart") return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes("/image/");
     if (m === "ajio") return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+    if (m === "snitch") return u.hostname === "cdn.shopify.com" && path.startsWith("/s/files/");
+    if (m === "zara") return u.hostname === "static.zara.net" && /^\/(assets\/public|photos)\//.test(path);
+    if (m === "hm") return u.hostname === "image.hm.com" && path.startsWith("/assets/");
+    if (m === "souledstore") return u.hostname === "prod-img.thesouledstore.com" && path.startsWith("/public/");
     return true;
   }
   function extractProduct(doc, href) {
     const url = new URL(href);
     const m = marketplaceOf(url);
     if (!isProductPage(url, m)) return null;
-    const ld = jsonLdProduct(doc);
+    const ld = jsonLdProduct(doc, url, m);
     const offers = Array.isArray(ld?.offers) ? ld?.offers[0] : ld?.offers;
     const o = offers ?? {};
     let title = ld?.name?.trim();
@@ -148,17 +311,20 @@
     if (m === "amazon" && !doc.querySelector("#productTitle") && !ld) return null;
     const product = {
       marketplace: m,
-      url: url.origin + url.pathname,
-      externalId: externalIdOf(url, m),
+      // Zara's colour is in the address (?v1=…): keep it, so the buy link opens the colour tried on.
+      url: url.origin + url.pathname + (m === "zara" && url.searchParams.get("v1") ? `?v1=${encodeURIComponent(url.searchParams.get("v1"))}` : ""),
+      externalId: externalIdOf(url, m) + (m === "zara" && url.searchParams.get("v1") ? `-${url.searchParams.get("v1")}` : ""),
       title: title.slice(0, 300),
-      imageUrl: mainImage
+      imageUrl: m === "ajio" ? ajioGallery(doc, externalIdOf(url, m))[0] ?? mainImage : largeImage(mainImage, m)
     };
     if (brand) product.brand = brand.slice(0, 120);
     if (price !== void 0) product.price = price;
     if (currency) product.currency = currency;
-    const seen = /* @__PURE__ */ new Set([amazonFullSize(product.imageUrl)]);
+    // Ajio uploads each view several times (different folders, same file name): the name is the key.
+    const dedupeKey = (u) => m === "ajio" ? u.split("?")[0].split("/").pop().replace(/^-\d+Wx\d+H-/, "-") : amazonFullSize(largeImage(u, m)).split("?")[0];
+    const seen = /* @__PURE__ */ new Set([dedupeKey(product.imageUrl)]);
     const alts = [];
-    for (const raw of galleryImages(doc, m, ld)) {
+    for (const raw of galleryImages(doc, m, ld, product.externalId)) {
       let abs;
       try {
         abs = new URL(raw, url).href;
@@ -166,13 +332,19 @@
         continue;
       }
       if (!abs.startsWith("https://") || !isProductImage(abs, m)) continue;
-      const key = amazonFullSize(abs);
+      const key = dedupeKey(abs);
       if (seen.has(key)) continue;
       seen.add(key);
       alts.push(abs);
       if (alts.length >= MAX_ALT_IMAGES) break;
     }
     if (alts.length) product.altImageUrls = alts;
+    if (Array.isArray(ld?.sizes) && ld.sizes.length) product.ldSizes = ld.sizes;
+    try {
+      const details = productDetails(doc, m, ld);
+      if (details) product.details = details;
+    } catch {
+    }
     return product;
   }
 
@@ -238,7 +410,7 @@
     const designFit = /oversize/.test(fit) ? "oversized" : /relax|loose|baggy/.test(fit) ? "relaxed" : /slim|skinny|tapered/.test(fit) ? "slim" : /regular/.test(fit) ? "regular" : void 0;
     return { options: uniq(pd.sizes.map((x) => String(x.label ?? "").trim())), sizes, bases, designFit };
   }
-  async function sizeInfo(doc, url, m, productKey) {
+  async function sizeInfo(doc, url, m, productKey, product) {
     const out = { options: [] };
     let picked;
     if (m === "myntra") {
@@ -282,6 +454,14 @@
       }
       picked ??= doc.querySelector("#inline-twister-expanded-dimension-text-size_name")?.textContent?.trim() || doc.querySelector("#variation_size_name .selection")?.textContent?.trim() || void 0;
       if (!out.options.length) out.options = uniq([...doc.querySelectorAll("#tp-inline-twister-dim-values-container li .a-button-text, #variation_size_name li .a-button-text")].map((e) => e.textContent.trim()));
+    } else if (m === "snitch") {
+      // Size boxes (checked 26 Dec 2026): the picked one gets a black border.
+      const boxes = [...doc.querySelectorAll('div[class*="h-[44px]"]')].filter((e) => SIZE_RE.test(e.innerText.trim()));
+      out.options = uniq(boxes.map((e) => e.innerText.trim()));
+      picked = boxes.find((e) => /\bborder-black\b/.test(e.className))?.innerText.trim();
+    } else if ((m === "zara" || m === "hm") && Array.isArray(product?.ldSizes)) {
+      // Sizes of this colour from the page data. The size picked is only shown on adding to the bag.
+      out.options = uniq(product.ldSizes);
     }
     if (picked) out.label = picked.slice(0, 16);
     // The size chart's text, when the page has no structured chart: tables already on the page, or the
@@ -325,10 +505,11 @@
     const product = extractProduct(document, location.href);
     if (!product) return;
     try {
-      const size = await sizeInfo(document, new URL(location.href), product.marketplace, `${product.marketplace}:${product.externalId}`);
+      const size = await sizeInfo(document, new URL(location.href), product.marketplace, `${product.marketplace}:${product.externalId}`, product);
       if (size) product.size = size;
     } catch {
     }
+    delete product.ldSizes;
     shown = true;
     const msg = { type: "product-viewed", product };
     chrome.runtime.sendMessage(msg).catch(() => void 0);
@@ -344,7 +525,7 @@
   function onSizePicked(e) {
     const t = e.target;
     if (!(t instanceof Element) || !shown) return;
-    if (t.closest(".size-buttons-size-button, .size-variant-item, #variation_size_name, #tp-inline-twister-dim-values-container, #native_dropdown_selected_size_name")) {
+    if (t.closest(".size-buttons-size-button, .size-variant-item, #variation_size_name, #tp-inline-twister-dim-values-container, #native_dropdown_selected_size_name, div[class*='h-[44px]']")) {
       setTimeout(() => void capture(), 500);
     }
   }

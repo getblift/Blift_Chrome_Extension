@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Blift – clip it, style it, try it on",
+  "name": "Blift \u2013 clip it, style it, try it on",
   "short_name": "Blift",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
-  "version": "0.1.6",
+  "version": "0.1.8",
   "description": "Clip the clothes you're torn on while shopping, then see them styled as an outfit, on you.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsU1NtrSyFRvH4srmcRhY5J9u40uE9b0qxrY5ilKyaNRDlqgDEFIN+YWhA6FtST0mfPc/I8vUGb79DS++I3ErplyNmbY3Lsv0Vk+7fJf1ySrxe64oA+huPfSVDN574STELsWgsxQeCVhRcyCwCJf25wNXFVDncGHPrCX640YIRKFNHkrwz4Nx0hbqzl5qJGwXrNqffW11U6Vgry8Jj4C9xP0ybWGyy6WM7oskoUXOQ/j3nQk1aIo33YKT3ioOlmVOPeShEG4CCyJ3kkFML+ged1EfLbvk8KQeMBdpt36fPNXmp+3LTF6amKrH550Rkhu3YuDcXpU2yBY4IrTL+AAdOQIDAQAB",
   "icons": {
@@ -38,11 +38,19 @@
     "https://www.myntra.com/*",
     "https://www.flipkart.com/*",
     "https://www.ajio.com/*",
+    "https://www.snitch.com/*",
+    "https://www.zara.com/*",
+    "https://www2.hm.com/*",
+    "https://www.thesouledstore.com/*",
     "https://m.media-amazon.com/*",
     "https://images-na.ssl-images-amazon.com/*",
     "https://assets.myntassets.com/*",
     "https://*.flixcart.com/*",
-    "https://assets.ajio.com/*",
+    "https://*.ajio.com/*",
+    "https://cdn.shopify.com/*",
+    "https://static.zara.net/*",
+    "https://image.hm.com/*",
+    "https://prod-img.thesouledstore.com/*",
     "https://stylist-dev-api.bravedesert-72f1d4aa.eastus2.azurecontainerapps.io/*"
   ],
   "content_scripts": [
@@ -52,7 +60,11 @@
         "https://www.amazon.com/*",
         "https://www.myntra.com/*",
         "https://www.flipkart.com/*",
-        "https://www.ajio.com/*"
+        "https://www.ajio.com/*",
+        "https://www.snitch.com/*",
+        "https://www.zara.com/*",
+        "https://www2.hm.com/*",
+        "https://www.thesouledstore.com/*"
       ],
       "js": [
         "content.js"

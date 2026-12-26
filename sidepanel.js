@@ -14,6 +14,10 @@
     if (m === "amazon") return /(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname) && path.includes("/images/i/");
     if (m === "flipkart") return /(^|\.)flixcart\.com$/.test(u.hostname) && path.includes("/image/");
     if (m === "ajio") return /(^|\.)ajio\.com$/.test(u.hostname) || /(^|\.)jiocommerce\.io$/.test(u.hostname);
+    if (m === "snitch") return u.hostname === "cdn.shopify.com" && path.startsWith("/s/files/");
+    if (m === "zara") return u.hostname === "static.zara.net" && /^\/(assets\/public|photos)\//.test(path);
+    if (m === "hm") return u.hostname === "image.hm.com" && path.startsWith("/assets/");
+    if (m === "souledstore") return u.hostname === "prod-img.thesouledstore.com" && path.startsWith("/public/");
     return true;
   }
 
@@ -152,7 +156,7 @@
     }
   }
   var maxGarments = 3;
-  var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra" };
+  var STORE_NAMES = { amazon: "Amazon", flipkart: "Flipkart", ajio: "Ajio", myntra: "Myntra", snitch: "Snitch", zara: "Zara", hm: "H&M", souledstore: "The Souled Store" };
   async function buy(p, source = "extension_buy") {
     let url = p.url;
     if (p.marketplace !== "myntra") {
@@ -1018,7 +1022,8 @@
     const t0 = Date.now();
     try {
       status("tryStatus", "You can keep browsing while you wait.");
-      const per = Math.max(1, Math.min(4, Math.floor(12 / picks.length)));
+      // Up to 6 photos per item and 18 in all: the server describes each product from all of them.
+      const per = Math.max(1, Math.min(6, Math.floor(18 / picks.length)));
       const garments = await Promise.all(picks.map(async (p) => {
         const urls = [p.imageUrl, ...p.altImageUrls ?? []].slice(0, per);
         const imgs = await Promise.all(urls.map((u, i) => toJpegDataUrl(u).catch((e) => {
@@ -1027,7 +1032,7 @@
         })));
         const label = p.sizePick || p.size?.label;
         const size = label ? { ...p.size ?? {}, label } : void 0;
-        return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {} };
+        return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {}, ...p.details ? { details: p.details } : {} };
       }));
       wait.sent();
       const r = await api("/v1/me/try-on", {
