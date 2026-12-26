@@ -198,6 +198,29 @@
   #result a { display:inline-flex; align-items:center; height:34px; padding:0 14px; margin-top:10px; border-radius:999px; background:var(--btn-bg);
               color:var(--btn-fg); font-size:12px; font-weight:700; text-decoration:none; }
   #result .status { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); color:var(--ink); font-size:12.5px; }
+  /* A refused try-on, in the picture's place. Calm on purpose: nothing the shopper did is an error. */
+  #result .refusal { padding:16px; border:1px solid var(--line); border-radius:16px; background:var(--tint-4); }
+  #result .refusal p { margin:0; }
+  #result .refusal-title { font-size:15px; font-weight:700; color:var(--ink); }
+  #result .refusal .refusal-why { margin-top:8px; font-size:13px; line-height:1.5; color:var(--ink); }
+  #result .refusal .refusal-ref { margin-top:12px; font-size:11px; color:var(--muted); }
+  /* Rating under a result: thumbs, optional reasons and note. */
+  #result .rate { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  #result .rate-title { margin:0 0 8px; font-size:13px; font-weight:700; color:var(--ink); }
+  #result .rate-row { display:flex; gap:8px; }
+  #result .rate-btn { flex:1; height:36px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink);
+                      font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+  #result .rate-btn.on { background:var(--btn-bg); color:var(--btn-fg); border-color:transparent; }
+  #result .rate-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  #result .rate-chip { height:30px; padding:0 12px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink);
+                       font:inherit; font-size:12px; cursor:pointer; }
+  #result .rate-chip.on { border-color:var(--gold); background:var(--tint-4); }
+  #result .rate-note { width:100%; margin-top:10px; padding:8px 10px; border-radius:12px; border:1px solid var(--line); background:transparent;
+                       color:var(--ink); font:inherit; font-size:12.5px; resize:vertical; }
+  #result .rate-hint, #result .rate-msg { margin:6px 0 0; font-size:11.5px; color:var(--muted); }
+  #result .rate-send { height:34px; padding:0 14px; margin-top:10px; border-radius:999px; border:0; background:var(--btn-bg); color:var(--btn-fg);
+                       font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  #result .rate-send:disabled { opacity:.6; cursor:default; }
   #result .accessories { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   #result .accessories h3 { margin:0 0 4px; font-size:13px; font-weight:700; color:var(--ink); }
   #result .acc { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:8px 0; border-bottom:1px solid var(--line); }
@@ -432,6 +455,19 @@
           </div>
         </div>
         <p class="hint">Measure around the fullest part, over light clothing.</p>
+        <label class="f" for="lengthKind">Leg or torso length (optional)</label>
+        <select id="lengthKind" aria-describedby="lengthHow"><option value="">Not sure</option><option value="innerLeg">Inner leg</option><option value="outerLeg">Outer leg</option><option value="torsoLength">Torso</option></select>
+        <p class="hint" id="lengthHow"></p>
+        <div id="lengthBox" class="hidden">
+          <div class="label-bar">
+            <label class="f" for="bodyLength" id="lengthLabel">Length</label>
+            <div class="unit-toggle" role="group" aria-label="Length unit">
+              <button type="button" class="unit-btn on" data-field="bodyLength" data-unit="cm" aria-pressed="true">cm</button>
+              <button type="button" class="unit-btn" data-field="bodyLength" data-unit="in" aria-pressed="false">in</button>
+            </div>
+          </div>
+          <input id="bodyLength" type="number" step="0.1" placeholder="—">
+        </div>
       </div>
 
       <div class="card">

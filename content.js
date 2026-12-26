@@ -301,7 +301,8 @@
       return null;
     }
     if (!pd?.sizes?.length) return null;
-    const key = (n) => /chest|bust/i.test(n) ? "chestCm" : /waist/i.test(n) ? "waistCm" : /hip/i.test(n) ? "hipCm" : /length/i.test(n) && !/sleeve/i.test(n) ? "lengthCm" : null;
+    // Inside and outside leg are kept apart from "length": only a known one can be compared with the shopper's leg.
+    const key = (n) => /inseam|inside leg|inner leg/i.test(n) ? "inseamCm" : /outseam|outside leg|outer leg/i.test(n) ? "outseamCm" : /chest|bust/i.test(n) ? "chestCm" : /waist/i.test(n) ? "waistCm" : /hip/i.test(n) ? "hipCm" : /length/i.test(n) && !/sleeve/i.test(n) ? "lengthCm" : null;
     const bases = {};
     const sizes = pd.sizes.map((sz) => {
       const chart = {};
@@ -312,7 +313,7 @@
         chart[k] = Math.round(v * (/inch/i.test(m.unit ?? "") ? 2.54 : 1) * 10) / 10;
         const basis = /^body$/i.test(m.type ?? m.measurementType ?? "") ? "body" : /^garment$/i.test(m.type ?? m.measurementType ?? "") ? "garment" : null;
         const name = k.replace("Cm", "");
-        if (basis && name !== "length" && !(name in bases)) bases[name] = basis;
+        if (basis && ["chest", "waist", "hip"].includes(name) && !(name in bases)) bases[name] = basis;
       }
       return { label: String(sz.label ?? "").trim(), chart };
     }).filter((x) => x.label && Object.keys(x.chart).length);

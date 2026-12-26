@@ -114,7 +114,12 @@
       await forgetGoogleToken();
       return api(path, init, true);
     }
-    if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+    if (!res.ok) {
+      // The rest of the answer travels with the error, so a refused try-on can say why (renderRefusal).
+      const err = new Error(body.error ?? `Request failed (${res.status})`);
+      err.answer = body;
+      throw err;
+    }
     return body;
   }
   var maxGarments = 3;
@@ -176,6 +181,153 @@
       wrap.append(row);
     }
     box.append(wrap);
+  }
+  // Rating under a result: thumbs up or down, then optional tap reasons and an optional short note.
+  // Sent as the server's existing `result_rated` event (POST /v1/events) and tied to the try-on by trace_id.
+  // The buttons show only when the server returned a traceId, which it does only when the shopper allowed
+  // analytics. Tapping a thumb saves the rating at once; "Send feedback" sends the same event again with the
+  // reasons and note, so analysis should keep the latest result_rated per trace_id.
+  var sessionId = crypto.randomUUID();
+  var RATE_REASONS = {
+    up: [["looks_like_me", "Looks like me"], ["colours_work", "Colours work"], ["good_fit", "Good fit"], ["great_outfit", "Great outfit"]],
+    down: [["not_me", "Doesn't look like me"], ["fit_off", "Fit looks off"], ["colours_wrong", "Colours wrong"], ["not_my_style", "Not my style"]]
+  };
+  async function sendRating(traceId, rating, reasons, note, drawn) {
+    const props = { trace_id: traceId, rating, items_drawn: drawn, has_detail: reasons.length > 0 || note !== "" };
+    if (reasons.length) props.reasons = reasons.join(",");
+    if (note) props.note = note;
+    await api("/v1/events", {
+      method: "POST",
+      body: JSON.stringify({
+        consent: true,
+        device: { platform: "web", appVersion: chrome.runtime.getManifest().version.slice(0, 20) },
+        events: [{ name: "result_rated", at: (/* @__PURE__ */ new Date()).toISOString(), sessionId, props }]
+      })
+    });
+  }
+  function renderRating(box, traceId, drawn) {
+    if (typeof traceId !== "string" || traceId === "") return;
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    };
+    const wrap = el("div", "rate");
+    const row = el("div", "rate-row");
+    const detail = el("div", "rate-detail hidden");
+    const chips = el("div", "rate-chips");
+    const note = el("textarea", "rate-note");
+    note.maxLength = 200;
+    note.rows = 2;
+    note.placeholder = "Anything else? (optional)";
+    note.setAttribute("aria-label", "Short note, optional");
+    const hint = el("p", "rate-hint", "Optional. Please leave out personal details.");
+    const send = el("button", "rate-send", "Send feedback");
+    send.type = "button";
+    const msg = el("p", "rate-msg");
+    msg.setAttribute("aria-live", "polite");
+    const buttons = {
+      up: el("button", "rate-btn", "\u{1F44D} Like it"),
+      down: el("button", "rate-btn", "\u{1F44E} Not for me")
+    };
+    let rating = null;
+    let chosen = /* @__PURE__ */ new Set();
+    const save = async (reasons, text) => {
+      try {
+        await sendRating(traceId, rating, reasons, text, drawn);
+        return true;
+      } catch {
+        msg.textContent = "Couldn't save that. Please try again.";
+        return false;
+      }
+    };
+    const pick = async (which) => {
+      if (rating === which) return;
+      rating = which;
+      chosen = /* @__PURE__ */ new Set();
+      note.value = "";
+      for (const k of ["up", "down"]) {
+        buttons[k].classList.toggle("on", k === which);
+        buttons[k].setAttribute("aria-pressed", String(k === which));
+      }
+      chips.textContent = "";
+      for (const [code, label] of RATE_REASONS[which]) {
+        const c = el("button", "rate-chip", label);
+        c.type = "button";
+        c.setAttribute("aria-pressed", "false");
+        c.onclick = () => {
+          if (chosen.has(code)) chosen.delete(code);
+          else chosen.add(code);
+          c.classList.toggle("on", chosen.has(code));
+          c.setAttribute("aria-pressed", String(chosen.has(code)));
+        };
+        chips.append(c);
+      }
+      detail.classList.remove("hidden");
+      send.disabled = false;
+      send.textContent = "Send feedback";
+      msg.textContent = "";
+      if (await save([], "")) msg.textContent = "Thanks, noted. Add details below if you like.";
+    };
+    send.onclick = async () => {
+      const text = note.value.trim().slice(0, 200);
+      const reasons = [...chosen];
+      if (reasons.length === 0 && text === "") {
+        msg.textContent = "Thanks, noted.";
+        return;
+      }
+      send.disabled = true;
+      if (await save(reasons, text)) {
+        msg.textContent = "Thanks, that helps us style you better.";
+        send.textContent = "Sent";
+      } else {
+        send.disabled = false;
+      }
+    };
+    for (const k of ["up", "down"]) {
+      buttons[k].type = "button";
+      buttons[k].setAttribute("aria-pressed", "false");
+      buttons[k].onclick = () => void pick(k);
+      row.append(buttons[k]);
+    }
+    detail.append(chips, note, hint, send);
+    wrap.append(el("p", "rate-title", "How does this look on you?"), row, detail, msg);
+    box.append(wrap);
+  }
+  // A refused try-on: the server drew the look up to three times and showed nothing, because no picture
+  // was true to the shopper. They have waited a minute or more, so this takes the picture's place and
+  // says why in the server's own words. `answer` is the 422 body: error, code, and from newer servers
+  // reasons and attempts. Nothing here is counted against their try-ons.
+  var refusalsInARow = 0;
+  function renderRefusal(box, message, answer) {
+    // "unchecked": our check was down, so another try is the right advice and it says nothing about the look.
+    const unchecked = Array.isArray(answer.reasons) && answer.reasons.includes("unchecked");
+    if (!unchecked) refusalsInARow++;
+    const add = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      n.className = cls;
+      n.textContent = text;
+      card.append(n);
+    };
+    const card = document.createElement("div");
+    card.className = "refusal";
+    card.setAttribute("role", "status");
+    add("p", "refusal-title", "No picture this time");
+    add("p", "refusal-why", message);
+    if (refusalsInARow >= 2 && !unchecked) {
+      add("p", "refusal-why", `That's ${refusalsInARow} in a row, and we're sorry about the wait. If swapping items hasn't helped, try a different photo of you.`);
+    }
+    // For whoever they report it to: enough to find the try-on, no measurements. The reference exists
+    // only when the shopper allowed analytics.
+    const details = [
+      Array.isArray(answer.reasons) ? answer.reasons.join(", ") : "",
+      typeof answer.attempts === "number" ? `${answer.attempts} ${answer.attempts === 1 ? "try" : "tries"}` : "",
+      typeof answer.traceId === "string" ? `ref ${answer.traceId.slice(0, 8)}` : ""
+    ].filter(Boolean).join(" \xB7 ");
+    if (details) add("p", "refusal-ref", `For Blift support: ${details}`);
+    box.textContent = "";
+    box.append(card);
   }
   async function enter() {
     const me = await api("/v1/me");
@@ -345,9 +497,34 @@
     hip: {
       cm: { min: 50, max: 200, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
       in: { min: 20, max: 78.5, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
+    },
+    // One box for whichever length the shopper knows; LENGTHS sets its range.
+    bodyLength: {
+      cm: { min: 25, max: 150, step: "0.1", placeholder: "\u2014", fromBase: round1, toBase: round1 },
+      in: { min: 10, max: 59, step: "0.1", placeholder: "\u2014", fromBase: cmToIn, toBase: inToCm }
     }
   };
-  var fieldUnits = { height: "cm", weight: "kg", chest: "cm", waist: "cm", hip: "cm" };
+  // Leg or torso length: the profile field is the key plus Cm or In. Ranges as on the server.
+  var LENGTHS = {
+    innerLeg: { name: "Inner leg", min: 45, max: 120, how: "From the crotch down the inside of your leg to the ankle bone. Often printed on trouser labels as inseam or L." },
+    outerLeg: { name: "Outer leg", min: 60, max: 150, how: "From where you wear your trousers at the waist, down the side to the ankle bone." },
+    torsoLength: { name: "Torso", min: 25, max: 80, how: "From the bony bump at the base of your neck, down your back to your waist." }
+  };
+  var LENGTH_WHY = "If you know one, we can tell you where trousers will end on you.";
+  function showLength(kind) {
+    const l = LENGTHS[kind];
+    $("lengthKind").value = l ? kind : "";
+    $("lengthBox").classList.toggle("hidden", !l);
+    $("lengthHow").textContent = l ? l.how : LENGTH_WHY;
+    $("lengthLabel").textContent = l ? l.name : "Length";
+  }
+  // A number typed for one length is wrong for another, so changing the kind empties the box.
+  $("lengthKind").onchange = () => {
+    $("bodyLength").value = "";
+    showLength($("lengthKind").value);
+  };
+  showLength("");
+  var fieldUnits = { height: "cm", weight: "kg", chest: "cm", waist: "cm", hip: "cm", bodyLength: "cm" };
   function unitPrefsKey() {
     const email = $("who").textContent;
     return email && email !== "Not signed in" ? `unitPrefs:${email}` : "unitPrefs";
@@ -412,6 +589,15 @@
       if (u === "in" && typeof p[inKey] === "number") $(field).value = String(p[inKey]);
       else if (typeof p[cmKey] === "number") $(field).value = String(UNIT_SPEC[field][u].fromBase(p[cmKey]));
     }
+    const lengthKind = Object.keys(LENGTHS).find((k) => typeof p[`${k}Cm`] === "number" || typeof p[`${k}In`] === "number") ?? "";
+    showLength(lengthKind);
+    const lUnit = [units[lengthKind], storedPrefs.bodyLength].find((u) => u === "in" || u === "cm") ?? "cm";
+    setFieldUnit("bodyLength", lUnit, false);
+    $("bodyLength").value = "";
+    if (lengthKind) {
+      const cm = p[`${lengthKind}Cm`], inches = p[`${lengthKind}In`];
+      $("bodyLength").value = String(lUnit === "in" ? inches ?? cmToIn(cm) : round1(cm ?? inToCm(inches)));
+    }
     if (p.usualSize) $("usualSize").value = String(p.usualSize);
     if (p.fit) $("fit").value = String(p.fit);
     if (p.undertone) $("undertone").value = String(p.undertone);
@@ -468,11 +654,12 @@
     const heightRaw = Number($("height").value);
     const weightRaw = Number($("weight").value);
     const undertone = $("undertone").value;
+    const { bodyLength: lengthUnit, ...measurementUnits } = fieldUnits;
     const profile = {
       fit: $("fit").value,
       heightUnit: hUnit,
       weightUnit: wUnit,
-      measurementUnits: { ...fieldUnits },
+      measurementUnits,
       heightCm: Number.isFinite(heightRaw) && heightRaw > 0 ? UNIT_SPEC.height[hUnit].toBase(heightRaw) : 0,
       ...(Number.isFinite(heightRaw) && heightRaw > 0 ? { heightIn: hUnit === "in" ? round1(heightRaw) : cmToIn(heightRaw) } : {})
     };
@@ -489,6 +676,13 @@
         profile[inKey] = u === "in" ? round1(v) : cmToIn(v);
       }
     }
+    const lengthKind = $("lengthKind").value;
+    const length = Number($("bodyLength").value);
+    if (LENGTHS[lengthKind] && Number.isFinite(length) && length > 0) {
+      profile[`${lengthKind}Cm`] = UNIT_SPEC.bodyLength[lengthUnit].toBase(length);
+      profile[`${lengthKind}In`] = lengthUnit === "in" ? round1(length) : cmToIn(length);
+      measurementUnits[lengthKind] = lengthUnit;
+    }
     if ($("usualSize").value) profile.usualSize = $("usualSize").value;
     if (tone) profile.skinTone = tone;
     if (undertone) profile.undertone = undertone;
@@ -501,6 +695,12 @@
     if (profile.chestCm !== undefined && (profile.chestCm < 50 || profile.chestCm > 200)) return "Chest must be between 50 and 200 cm (20\u201378.5 in).";
     if (profile.waistCm !== undefined && (profile.waistCm < 40 || profile.waistCm > 200)) return "Waist must be between 40 and 200 cm (16\u201378.5 in).";
     if (profile.hipCm !== undefined && (profile.hipCm < 50 || profile.hipCm > 200)) return "Hips must be between 50 and 200 cm (20\u201378.5 in).";
+    for (const [kind, l] of Object.entries(LENGTHS)) {
+      const cm = profile[`${kind}Cm`];
+      if (cm !== undefined && (cm < l.min || cm > l.max)) return `${l.name} must be between ${l.min} and ${l.max} cm (${cmToIn(l.min)}\u2013${cmToIn(l.max)} in). Check that cm or in is right.`;
+      // The easiest mistake: an outer leg or a whole height typed as something shorter.
+      if (cm !== undefined && cm > profile.heightCm * (kind === "outerLeg" ? 0.7 : 0.6)) return `${l.name} looks too long for your height. Please measure it again, or choose Not sure.`;
+    }
     return "";
   }
   function setSaveBtn(state) {
@@ -655,6 +855,7 @@
         method: "POST",
         body: JSON.stringify({ garments, occasion: $("occasion").value || s.occasion, prompt: $("prompt").value })
       });
+      refusalsInARow = 0;
       const box = $("result");
       box.textContent = "";
       const img = document.createElement("img");
@@ -694,10 +895,16 @@
         box.append(b);
       }
       renderAccessories(box, r.accessories ?? r.suggestedAccessories ?? r.suggested_accessories);
+      renderRating(box, r.traceId, worn.length);
       status("tryStatus", `Done in ${((Date.now() - t0) / 1e3).toFixed(1)} s \xB7 about $${r.estimatedCostUsd.toFixed(2)} \xB7 ${r.remainingToday} left today`, "ok");
     } catch (err) {
-      $("result").textContent = "";
-      status("tryStatus", err.message, "err");
+      if (err.answer?.code === "not_accurate") {
+        renderRefusal($("result"), err.message, err.answer);
+        status("tryStatus", "");
+      } else {
+        $("result").textContent = "";
+        status("tryStatus", err.message, "err");
+      }
     } finally {
       clearInterval(msgTimer);
       $("tryOn").classList.remove("loading");
