@@ -240,6 +240,10 @@
   #photoPreview { max-height:200px; max-width:100%; border-radius:14px; display:block; }
   .drop:has(#photoPreview:not(.hidden)) .ph { display:none; }
   #photoStatus { color:inherit; opacity:.75; }
+  #photoDelete { margin-top:10px; color:inherit; text-decoration:underline; text-underline-offset:3px; }
+  .ask { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin-top:10px; font-size:13px; } .ask span { flex:1 1 100%; } .ask .link { font-size:13px; color:inherit; text-decoration:underline; text-underline-offset:3px; } .ask .danger { color:#b3341c; font-weight:700; }
+  @media (prefers-color-scheme: dark) { .ask .danger { color:#ff9b85; } }
+  #photoStatus.err { opacity:1; font-size:13px; line-height:1.45; color:var(--ink); background:var(--card); border-left:3px solid #c0442b; border-radius:12px; padding:11px 13px; margin-top:12px; }
 
 
   /* ---------- Try-on loading ---------- */
@@ -248,10 +252,19 @@
   .btn.done:disabled { cursor:default; animation:none; background:var(--btn-bg); color:var(--btn-fg); }
   @keyframes spin { to { transform:rotate(360deg); } }
   .skel { display:flex; flex-direction:column; gap:10px; }
-  .skel .shape, .skel .ln { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
+  .skel .shape { border-radius:16px; background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--gold-2) 35%,var(--line)) 50%,var(--line) 75%) 0 0/200% 100%; animation:shimmer 1.4s linear infinite; }
   .skel .shape { aspect-ratio:4/5; position:relative; display:grid; place-items:center; }
-  .skel .shape span { font-size:13px; font-weight:700; color:var(--ink); background:var(--card); padding:8px 14px; border-radius:999px; box-shadow:var(--shadow); }
-  .skel .ln { height:12px; border-radius:6px; } .skel .ln.s { width:60%; }
+  .wait { background:var(--card); color:var(--ink); border-radius:16px; box-shadow:var(--shadow); padding:16px 18px; width:min(250px,86%); box-sizing:border-box; }
+  .wait p { margin:0; }
+  .wait-now { font-size:14px; font-weight:700; }
+  .wait-steps { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:9px; font-size:13px; }
+  .wait-steps li { display:flex; align-items:center; gap:9px; opacity:.55; }
+  .wait-steps li::before { content:""; box-sizing:border-box; flex:none; width:16px; height:16px; border-radius:50%; border:2px solid currentColor; opacity:.5; }
+  .wait-steps li.now { opacity:1; font-weight:700; }
+  .wait-steps li.now::before { opacity:1; border-color:var(--gold-2); border-right-color:transparent; animation:spin .9s linear infinite; }
+  .wait-steps li.past { opacity:.85; }
+  .wait-steps li.past::before { content:"\2713"; opacity:1; border:0; background:var(--gold-2); color:#17231c; font-size:11px; font-weight:800; line-height:16px; text-align:center; }
+  .wait .wait-time { margin-top:12px; font-size:12px; opacity:.75; font-variant-numeric:tabular-nums; }
   .progress { height:4px; border-radius:4px; overflow:hidden; background:var(--line); margin-top:10px; }
   .progress i { display:block; height:100%; width:35%; border-radius:4px; background:var(--gold-2); animation:slide 1.3s ease-in-out infinite; }
   @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
@@ -296,7 +309,7 @@
   <div class="hero big">
     <div class="logo-badge"><svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="26" fill="#282D28"/><g transform="translate(64.0,65.28) scale(0.43869541182974015) translate(-77.525,-109.55)"><g fill="#F1EBE0" fill-rule="evenodd"><path d="M0,26 h30 V200 h-30 Z"/><path d="M0,138 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z M30,138 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/></g><path d="M136.89,19.62 Q133.58,50.92 154.68,57.79 Q132.62,56.36 126.23,80.10 Q128.34,55.61 107.12,49.41 Q129.30,50.16 136.89,19.62 Z" fill="#BC9C62"/></g></svg></div>
     <h1>Shop as usual.<br>See it on you.</h1>
-    <p>Blift shows the clothes you find on Amazon, Myntra, Flipkart or Ajio on your own photo, and tells you how to wear them.</p>
+    <p>Pick clothes from <span class="stores">Myntra, Ajio and more</span>. Blift shows them on your own photo and tells you how to wear them.</p>
   </div>
 
   <div class="steps">
@@ -340,7 +353,7 @@
           <span id="trackLabel">Not collecting yet</span>
           <button class="btn small" id="track">Start</button>
         </div>
-        <div class="status" id="trackHint">Press Start, then open a product page on Amazon, Myntra, Flipkart or Ajio. Keep it open for 3 seconds and Blift adds it to your tray.</div>
+        <div class="status" id="trackHint">Press Start, then open a product page on <span class="stores">Myntra, Ajio and more</span>. Keep it open for 3 seconds and Blift adds it to your tray.</div>
       </div>
 
       <div class="sec-head">
@@ -378,15 +391,16 @@
       <div class="hero">
         <div class="eyebrow">Your profile</div>
         <h1>Blift shows clothes<br>on you, not a model.</h1>
-        <p>Pick clothes on Amazon, Myntra, Flipkart or Ajio. Blift puts them on your photo and tells you how to wear them. Add your photo and details once.</p>
+        <p>Pick clothes from <span class="stores">Myntra, Ajio and more</span>. Blift puts them on your photo and tells you how to wear them. Add your photo and details once.</p>
         <label class="drop" for="photo">
           <img id="photoPreview" class="hidden" alt="Your photo">
           <span class="plus ph">+</span>
           <b class="ph">Add a full-length photo</b>
-          <small class="ph">Stored privately · tap to choose</small>
+          <small class="ph">Stored privately · tap to choose, or paste a copied photo</small>
         </label>
         <input type="file" id="photo" accept="image/*,.heic,.heif" class="vh">
-        <div class="status" id="photoStatus"></div>
+        <div class="status" id="photoStatus" role="status"></div>
+        <button class="link hidden" id="photoDelete" type="button">Delete photo</button>
       </div>
 
       <div class="card">
@@ -487,6 +501,8 @@
         <div class="status" id="consentStatus"></div>
       </div>
       <button class="link signout" id="signout">Sign out</button>
+      <button class="link signout hidden" id="deleteData" type="button">Delete all my data</button>
+      <div class="status" id="deleteStatus" role="status"></div>
     </section>
   </main>
 </div>
