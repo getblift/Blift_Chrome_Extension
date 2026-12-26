@@ -111,6 +111,7 @@
     const { onStep, ...request } = init;
     // A try-on can say what it is doing as it goes: one line per step, the answer last. A server that
     // can't do that yet ignores the header and answers as usual.
+    if (!request.body) delete headers["content-type"]; // a DELETE has no body; the server refuses an empty one marked as JSON
     if (onStep) headers.accept = `${STEPS_TYPE}, application/json`;
     const res = await fetch(`${API}${path}`, { ...request, headers });
     if (onStep && res.ok && (res.headers.get("content-type") ?? "").includes(STEPS_TYPE)) return readSteps(res, onStep);
@@ -360,6 +361,7 @@
   async function enter() {
     const me = await api("/v1/me");
     maxGarments = me.maxGarments ?? 3;
+    canDelete = me.canDelete === true;
     void renderItems();
     $("who").textContent = me.email;
     $("signin").classList.add("hidden");
@@ -426,6 +428,10 @@
     await chrome.storage.local.remove("auth");
     location.reload();
   };
+  if (sessionStorage.getItem("deleted")) {
+    sessionStorage.removeItem("deleted");
+    status("signinStatus", "Your photo, measurements, profile and saved items are deleted, and you're signed out.", "ok");
+  }
   function showTab(t) {
     $("shop").classList.toggle("hidden", t !== "shop");
     $("profile").classList.toggle("hidden", t !== "profile");
@@ -650,7 +656,8 @@
     const mark = `hadPhoto:${me.email}`;
     const hadPhoto = (await chrome.storage.local.get(mark))[mark] === true;
     if (!me.hasPhoto) {
-      $("photoPreview").classList.add("hidden");
+      emptyPhotoBox();
+      showDelete();
       return hadPhoto
         ? status("photoStatus", "We couldn't find your saved photo. Please add it again.", "err")
         : status("photoStatus", "Add a full-length photo: standing, facing the camera, plain background.");
@@ -666,20 +673,22 @@
       $("photoPreview").src = url;
       $("photoPreview").classList.remove("hidden");
       if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      showDelete();
     } catch {
       // The photo is still saved; only the preview couldn't be drawn.
     }
   }
-  $("photo").onchange = async (e) => {
-    const input = e.target;
-    const f = input.files?.[0];
-    if (!f) return;
+  var savingPhoto = false;
+  async function savePhoto(file) {
+    if (savingPhoto) return;
+    savingPhoto = true;
     const preview = $("photoPreview");
     const before = preview.classList.contains("hidden") ? null : preview.src;
-    input.disabled = true;
+    $("photo").disabled = true;
+    $("photoDelete").classList.add("hidden");
     try {
       status("photoStatus", "Checking your photo\u2026");
-      const dataUrl = await toJpegDataUrl(f);
+      const dataUrl = await toJpegDataUrl(file);
       preview.src = dataUrl;
       preview.classList.remove("hidden");
       await api("/v1/me/photo", { method: "PUT", body: JSON.stringify({ photo: dataUrl }) });
@@ -690,16 +699,86 @@
       // The new photo wasn't saved, so it must not stay in the box looking as if it was: the saved
       // one comes back, or the box is empty again.
       if (before) preview.src = before;
-      else {
-        preview.classList.add("hidden");
-        preview.removeAttribute("src");
-      }
+      else emptyPhotoBox();
       status("photoStatus", before ? `${err.message} We're still using your earlier photo.` : err.message, "err");
     } finally {
-      input.disabled = false;
-      input.value = ""; // so the same file can be picked again
+      savingPhoto = false;
+      $("photo").disabled = false;
+      $("photo").value = ""; // so the same file can be picked again
+      showDelete();
     }
+  }
+  function emptyPhotoBox() {
+    $("photoPreview").classList.add("hidden");
+    $("photoPreview").removeAttribute("src");
+  }
+  $("photo").onchange = (e) => {
+    const f = e.target.files?.[0];
+    if (f) void savePhoto(f);
   };
+  // A copied picture can be pasted (Ctrl+V or Cmd+V) anywhere in the Profile tab. Pasting text into a
+  // field carries no picture and works as always.
+  document.addEventListener("paste", (e) => {
+    if ($("app").classList.contains("hidden") || $("profile").classList.contains("hidden") || !$("consent").classList.contains("hidden")) return;
+    const image = [...e.clipboardData?.files ?? []].find((f) => f.type.startsWith("image/"));
+    if (!image) return;
+    e.preventDefault();
+    void savePhoto(image);
+  });
+
+  // Deleting. Shown only when the server says it can (an older one can't).
+  var canDelete = false;
+  function showDelete() {
+    $("photoDelete").classList.toggle("hidden", !canDelete || $("photoPreview").classList.contains("hidden"));
+    $("deleteData").classList.toggle("hidden", !canDelete);
+  }
+  // Turns the button into "question? Yes / Keep", so nothing is deleted by one stray tap.
+  function askFirst(button, question, yes, act) {
+    button.onclick = () => {
+      const row = document.createElement("div");
+      row.className = "ask";
+      const text = document.createElement("span");
+      text.textContent = question;
+      const go = document.createElement("button");
+      go.className = "link danger";
+      go.textContent = yes;
+      const keep = document.createElement("button");
+      keep.className = "link";
+      keep.textContent = "Keep";
+      const close = () => { row.remove(); button.style.display = ""; };
+      keep.onclick = () => { close(); button.focus(); };
+      go.onclick = async () => {
+        go.disabled = keep.disabled = true;
+        try { await act(); } finally { close(); }
+      };
+      row.append(text, go, keep);
+      button.style.display = "none";
+      button.after(row);
+      keep.focus();
+    };
+  }
+  askFirst($("photoDelete"), "Delete your photo?", "Yes, delete", async () => {
+    try {
+      await api("/v1/me/photo", { method: "DELETE" });
+      await chrome.storage.local.remove(`hadPhoto:${$("who").textContent}`);
+      emptyPhotoBox();
+      showDelete();
+      status("photoStatus", "Your photo is deleted. Add a new one to try clothes on.");
+    } catch (err) {
+      status("photoStatus", err.message, "err");
+    }
+  });
+  askFirst($("deleteData"), "This deletes your photo, measurements, profile and saved items. It can't be undone.", "Delete everything", async () => {
+    try {
+      await api("/v1/me", { method: "DELETE" });
+      await chrome.storage.local.remove([`hadPhoto:${$("who").textContent}`, "items", "session"]);
+      emptyPhotoBox();
+      sessionStorage.setItem("deleted", "1"); // said on the sign-in screen, after signing out reloads the panel
+      await $("signout").onclick();
+    } catch (err) {
+      status("deleteStatus", err.message, "err");
+    }
+  });
   var saveTimer;
   function readProfile() {
     const hUnit = fieldUnits.height;

@@ -240,6 +240,9 @@
   #photoPreview { max-height:200px; max-width:100%; border-radius:14px; display:block; }
   .drop:has(#photoPreview:not(.hidden)) .ph { display:none; }
   #photoStatus { color:inherit; opacity:.75; }
+  #photoDelete { margin-top:10px; color:inherit; text-decoration:underline; text-underline-offset:3px; }
+  .ask { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin-top:10px; font-size:13px; } .ask span { flex:1 1 100%; } .ask .link { font-size:13px; color:inherit; text-decoration:underline; text-underline-offset:3px; } .ask .danger { color:#b3341c; font-weight:700; }
+  @media (prefers-color-scheme: dark) { .ask .danger { color:#ff9b85; } }
   #photoStatus.err { opacity:1; font-size:13px; line-height:1.45; color:var(--ink); background:var(--card); border-left:3px solid #c0442b; border-radius:12px; padding:11px 13px; margin-top:12px; }
 
 
@@ -393,10 +396,11 @@
           <img id="photoPreview" class="hidden" alt="Your photo">
           <span class="plus ph">+</span>
           <b class="ph">Add a full-length photo</b>
-          <small class="ph">Stored privately · tap to choose</small>
+          <small class="ph">Stored privately · tap to choose, or paste a copied photo</small>
         </label>
         <input type="file" id="photo" accept="image/*,.heic,.heif" class="vh">
         <div class="status" id="photoStatus" role="status"></div>
+        <button class="link hidden" id="photoDelete" type="button">Delete photo</button>
       </div>
 
       <div class="card">
@@ -497,6 +501,8 @@
         <div class="status" id="consentStatus"></div>
       </div>
       <button class="link signout" id="signout">Sign out</button>
+      <button class="link signout hidden" id="deleteData" type="button">Delete all my data</button>
+      <div class="status" id="deleteStatus" role="status"></div>
     </section>
   </main>
 </div>
