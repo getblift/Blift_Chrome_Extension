@@ -791,7 +791,8 @@
     const t0 = Date.now();
     try {
       status("tryStatus", "Generating in the background \u2013 usually 30\u201360 seconds. You can keep browsing.");
-      const per = Math.max(1, Math.min(4, Math.floor(12 / picks.length)));
+      // Up to 6 photos per item and 18 in all: the server describes each product from all of them.
+      const per = Math.max(1, Math.min(6, Math.floor(18 / picks.length)));
       const garments = await Promise.all(picks.map(async (p) => {
         const urls = [p.imageUrl, ...p.altImageUrls ?? []].slice(0, per);
         const imgs = await Promise.all(urls.map((u, i) => toJpegDataUrl(u).catch((e) => {
@@ -800,7 +801,7 @@
         })));
         const label = p.sizePick || p.size?.label;
         const size = label ? { ...p.size ?? {}, label } : void 0;
-        return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {} };
+        return { title: p.title, images: imgs.filter((x) => x !== null), ...size ? { size } : {}, ...p.details ? { details: p.details } : {} };
       }));
       const r = await api("/v1/me/try-on", {
         method: "POST",

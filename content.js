@@ -1,7 +1,7 @@
 "use strict";
 (() => {
   // ../../packages/site-adapters/src/index.ts
-  var MAX_ALT_IMAGES = 5;
+  var MAX_ALT_IMAGES = 8;
   function marketplaceOf(url) {
     const h = url.hostname;
     if (/(^|\.)amazon\.(in|com|co\.uk|de|ae)$/.test(h)) return "amazon";
@@ -72,7 +72,7 @@
   function amazonFullSize(src) {
     return src.replace(/\._[^/]*_(\.[a-z]+)$/i, "$1");
   }
-  function galleryImages(doc, m, ld) {
+  function galleryImages(doc, m, ld, externalId) {
     const out = allImages(ld?.image);
     if (m === "amazon") {
       doc.querySelectorAll("#altImages li.imageThumbnail img, #altImages li.item:not(.videoThumbnail) img").forEach((img) => {
@@ -86,7 +86,83 @@
         if (u) out.push(u);
       });
     }
-    return out;
+    if (m === "ajio") out.push(...ajioGallery(doc, externalId));
+    return out.map((u) => largeImage(u, m));
+  }
+  // The same photo at the size the store serves for zooming (thumbnails are 78-500 px).
+  function largeImage(src, m) {
+    if (m === "flipkart") return src.replace(/\/image\/\d+\/\d+\//, "/image/832/832/");
+    if (m === "myntra") return src.replace(/\/h_\d+,q_\d+,w_\d+\//, "/h_1440,q_100,w_1080/");
+    return src;
+  }
+  // Ajio's page data names only a 78 px thumbnail; its photos load as you scroll. Every view is in
+  // the page source, named after the product code and colour (…-703040806-blue-MODEL2.jpg, checked
+  // 25 Dec 2026). Each size is a separate upload in its own folder, so a URL can't be resized by
+  // editing it: per view, the largest URL the page names is used as it is; the swatch comes last.
+  function ajioGallery(doc, externalId) {
+    const token = (externalId ?? "").replace("_", "-");
+    if (!/^\d{6,}-[a-z]+$/i.test(token)) return [];
+    const re = new RegExp(`https://assets[-a-z]*\\.ajio\\.com/medias/sys_master/[^"'\\s)]*?-${token}-([A-Z0-9]+)\\.jpg`, "gi");
+    const byView = new Map();
+    const width = (u) => Number(/-(\d+)Wx\d+H-/.exec(u)?.[1] ?? 0);
+    for (const mm of doc.documentElement.innerHTML.matchAll(re)) {
+      const view = mm[1].toUpperCase();
+      if (!byView.has(view) || width(mm[0]) > width(byView.get(view))) byView.set(view, mm[0]);
+    }
+    return [...byView.entries()].sort(([a], [b]) => (a === "SWATCH") - (b === "SWATCH") || a.localeCompare(b, "en", { numeric: true })).map(([, u]) => u);
+  }
+
+  // The store's own product facts (colour, fabric, fit, pattern...) and its description, as text for
+  // the describe step on the server. Read from the page data and from key/value rows the stores show
+  // under "Product details" / "Specifications"; capped at 1,500 characters.
+  var DETAIL_KEYS = /^(colou?r|fabric|material|composition|fit|pattern|print|sleeve|neck|collar|length|closure|occasion|style|type|wash care|care|transparency|weave|stretch|rise|surface styling|lining|hemline|pockets?)(\b|\s|$)/i;
+  function productDetails(doc, m, ld) {
+    const out = [];
+    const seen = new Set();
+    const tidy = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+    const add = (k, v) => {
+      k = tidy(k).replace(/[:\s]+$/, "");
+      v = tidy(v);
+      if (!k || !v || k.length > 30 || v.length > 200 || !DETAIL_KEYS.test(k)) return;
+      if (seen.has(k.toLowerCase())) return;
+      seen.add(k.toLowerCase());
+      out.push(`${k}: ${v}`);
+    };
+    if (ld) {
+      if (ld.color) add("Colour", String(ld.color));
+      if (ld.material) add("Material", String(ld.material));
+      if (ld.pattern) add("Pattern", String(ld.pattern));
+    }
+    // Myntra's specification grid.
+    doc.querySelectorAll(".index-row").forEach((r) => add(r.querySelector(".index-rowKey")?.textContent, r.querySelector(".index-rowValue")?.innerText));
+    // Two-cell table rows (Amazon's overview, Flipkart's specifications) and definition lists.
+    doc.querySelectorAll("tr").forEach((tr) => {
+      const cells = tr.querySelectorAll("th, td");
+      if (cells.length === 2) add(cells[0].textContent, cells[1].textContent);
+    });
+    doc.querySelectorAll("dt").forEach((dt) => add(dt.textContent, dt.nextElementSibling?.textContent));
+    // "Key: Value" bullet lines (Ajio's product details, Amazon's bullets).
+    doc.querySelectorAll("li").forEach((li) => {
+      const t = tidy(li.textContent);
+      const kv = t.length < 160 ? /^([A-Za-z][A-Za-z &/]{1,28})\s*[:\-–]\s*(.+)$/.exec(t) : null;
+      if (kv) add(kv[1], kv[2]);
+    });
+    // Rows made of two short blocks, key then value (Flipkart's specifications grid).
+    doc.querySelectorAll("div").forEach((d) => {
+      if (d.childElementCount !== 2) return;
+      const [a, b] = d.children;
+      const k = tidy(a.textContent);
+      if (k.length <= 30 && DETAIL_KEYS.test(k)) add(k, b.textContent);
+    });
+    let desc = m === "myntra" ? text(doc, ".pdp-product-description-content") : void 0;
+    if (!desc && m === "amazon") desc = [...doc.querySelectorAll("#feature-bullets li")].map((li) => tidy(li.textContent)).filter(Boolean).join(". ") || void 0;
+    desc ??= typeof ld?.description === "string" ? tidy(ld.description) : void 0;
+    desc ??= attr(doc, 'meta[name="description"]', "content");
+    // Store "descriptions" that are only sales text ("Buy … for only Rs. 1799 online") say nothing.
+    if (desc && /\b(buy|shop)\b.*\bonline\b/i.test(desc)) desc = void 0;
+    if (desc) out.push(`Description: ${desc.slice(0, 600)}`);
+    const all = out.join("\n").slice(0, 1500);
+    return all || void 0;
   }
   function isProductPage(url, m) {
     const p = url.pathname;
@@ -151,14 +227,16 @@
       url: url.origin + url.pathname,
       externalId: externalIdOf(url, m),
       title: title.slice(0, 300),
-      imageUrl: mainImage
+      imageUrl: m === "ajio" ? ajioGallery(doc, externalIdOf(url, m))[0] ?? mainImage : largeImage(mainImage, m)
     };
     if (brand) product.brand = brand.slice(0, 120);
     if (price !== void 0) product.price = price;
     if (currency) product.currency = currency;
-    const seen = /* @__PURE__ */ new Set([amazonFullSize(product.imageUrl)]);
+    // Ajio uploads each view several times (different folders, same file name): the name is the key.
+    const dedupeKey = (u) => m === "ajio" ? u.split("?")[0].split("/").pop().replace(/^-\d+Wx\d+H-/, "-") : amazonFullSize(largeImage(u, m)).split("?")[0];
+    const seen = /* @__PURE__ */ new Set([dedupeKey(product.imageUrl)]);
     const alts = [];
-    for (const raw of galleryImages(doc, m, ld)) {
+    for (const raw of galleryImages(doc, m, ld, product.externalId)) {
       let abs;
       try {
         abs = new URL(raw, url).href;
@@ -166,13 +244,18 @@
         continue;
       }
       if (!abs.startsWith("https://") || !isProductImage(abs, m)) continue;
-      const key = amazonFullSize(abs);
+      const key = dedupeKey(abs);
       if (seen.has(key)) continue;
       seen.add(key);
       alts.push(abs);
       if (alts.length >= MAX_ALT_IMAGES) break;
     }
     if (alts.length) product.altImageUrls = alts;
+    try {
+      const details = productDetails(doc, m, ld);
+      if (details) product.details = details;
+    } catch {
+    }
     return product;
   }
 
